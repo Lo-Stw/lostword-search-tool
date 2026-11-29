@@ -14242,20 +14242,21 @@ function wikiParsePrePostEffectLine(line, bag){
    else if(/自身/.test(s)) tgt = "自身";
    else if(/相手単体|対象/.test(s)) tgt = "相手単体";
    const stacks = wikiTakeMaxRange(m[2]) || m[2];
-   const tm = s.match(/\((\d+)\s*T\)/i) || s.match(/(\d+)\s*T/);
+   const tm = s.match(/[（(]\s*(\d+)\s*[TtＴｔ]\s*[）)]/) || s.match(/(\d+)\s*[TtＴｔ](?![A-Za-z一-龥])/);
    bag.barrierAbnormals.push({ target:tgt, name:m[1], stacks, turns: tm?tm[1]:"", bonusPct:"" });
    return true;
   }
  }
- // つよさ上昇・低下
+ // つよさ上昇・低下（発生率n%で追加効果+1 を bonusPct に）
  {
   const m = s.match(/(自身|味方全体|相手単体|相手全体|対象)の([^\sを]+?)を\s*(\d+(?:\.\d+)?(?:\s*[~～〜\-－]\s*\d+(?:\.\d+)?)?)\s*段階\s*(アップ|ダウン|上昇|低下)/);
   if(m){
    let tgt = m[1] === "対象" ? "相手単体" : m[1];
    let dir = /ダウン|低下/.test(m[4]) ? "ダウン" : "アップ";
    const stages = wikiTakeMaxRange(m[3]) || m[3];
-   const tm = s.match(/\((\d+)\s*T\)/i) || s.match(/(\d+)\s*T/);
-   bag.ranks.push({ target:tgt, stat:m[2], dir, stages, turns: tm?tm[1]:"", bonusPct:"" });
+   const tm = s.match(/[（(]\s*(\d+)\s*[TtＴｔ]\s*[）)]/) || s.match(/(\d+)\s*[TtＴｔ](?![A-Za-z一-龥])/);
+   const bm = s.match(/発生率\s*(\d+(?:\.\d+)?)\s*%/);
+   bag.ranks.push({ target:tgt, stat:m[2], dir, stages, turns: tm?tm[1]:"", bonusPct: bm?bm[1]:"" });
    return true;
   }
  }
@@ -15391,21 +15392,42 @@ function importWikiIntoSkills(text){
  if(!raw){ alert("テキストが空です。"); return { ok:false }; }
  if(!(activeCharExtraPack || beforePack)){ alert("編集中のキャラがありません。"); return { ok:false }; }
  const CD_RE = /[（(［\[【]?\s*再使用(?:ターン数?|T)?\s*[：:]?\s*(\d+)\s*(?:ターン|T)?\s*[）)］\]】]?/;
- const lines = raw.replace(/[ \t]+(?=(?:Lv\.?\s*10\b|改\s*[（(［\[【]?\s*再使用))/gi,"\n")
+ // 同一行の Lv.10 / 改 の前で改行。発生率行の直後の改も同様。
+ const lines = raw
+  .replace(/[ \t　]+(?=(?:Lv\.?\s*10\b|改\s*[（(［\[【]?\s*再使用|改\s*$))/gi,"\n")
+  .replace(/([^\n])[ \t　]+(?=\[?\s*発生率)/g,"$1\n")
   .split(/\r?\n|\t+/).map(x=>x.trim()).filter(Boolean)
-  .map(x=>/^[・･]/.test(x) ? toHalfDigits(x).replace(/％/g,"%").replace(/．/g,".") : x);
+  .map(x=>{
+   const t = toHalfDigits(x).replace(/％/g,"%").replace(/．/g,".");
+   return t;
+  });
  const skills = [];
  let cur = null, mode = "pre";
  const flush=()=>{ if(cur?.name) skills.push(cur); cur=null; mode="pre"; };
- const addEffect=body=>{ if(cur && body) cur[mode+"Effects"].push(body.replace(/^[・･]\s*/,"").trim()); };
+ const modeKey = ()=> mode === "pre" ? "preEffects" : (mode === "kai" ? "kaiEffects" : "levelEffects");
+ const addEffect=body=>{
+  if(!cur || !body) return;
+  const s = body.replace(/^[・･]\s*/,"").trim();
+  if(!s) return;
+  cur[modeKey()].push(s);
+ };
+ const isBonusLine = line=>/発生率\s*\d+(?:\.\d+)?\s*%/.test(line) && /追加効果/.test(line);
  for(const line of lines){
+  // 発生率・追加効果は直前の効果行に連結（スキル名扱いにしない）
+  if(isBonusLine(line) || /^\(?\s*発生率/.test(line) || /^\[?\s*発生率/.test(line)){
+   const arr = cur && cur[modeKey()];
+   if(arr && arr.length){
+    arr[arr.length-1] = arr[arr.length-1] + " " + line.replace(/^[　\s\[\(]+/,"").replace(/[\]\)]+$/,"").trim();
+   }
+   continue;
+  }
   if(/^(?:Lv\.?\s*10\b|改(?=\s|[（(［\[【]|$))/i.test(line)){
    if(!cur) continue;
    mode = /^改/.test(line) ? "kai" : "level";
    cur[mode+"Present"] = true;
    const cd = line.match(CD_RE); if(cd) cur[mode+"Cd"] = cd[1];
    const rest = line.replace(/^(?:Lv\.?\s*10\b|改)/i,"").replace(CD_RE,"").trim();
-   if(/^[・･]/.test(rest)) addEffect(rest);
+   if(/^[・･]/.test(rest) || /段階|回復|上昇|増加|付与|解除/.test(rest)) addEffect(rest);
    continue;
   }
   if(/^[・･]/.test(line)){ addEffect(line); continue; }
@@ -15413,22 +15435,33 @@ function importWikiIntoSkills(text){
    const cd = line.match(CD_RE); if(cur && cd) cur[mode === "pre" ? "cooldown" : mode+"Cd"] = cd[1];
    continue;
   }
-  if(/^(P\b|属性|弾幕|レベル別|攻撃前|攻撃後)/.test(line)) continue;
+  if(/^(P\b|属性|弾幕|レベル別|攻撃前|攻撃後|スキル性能|効果)/.test(line)) continue;
+  // 空に近い括弧だけは無視
+  if(/^[\(（\[【\)）\]】\s]+$/.test(line)) continue;
   flush();
   const cd = line.match(CD_RE);
   const name = line.replace(CD_RE,"").replace(/[（(\s：:]+$/," ").trim();
-  if(name) cur={name,cooldown:cd?cd[1]:"",preEffects:[],levelEffects:[],kaiEffects:[],levelPresent:false,kaiPresent:false,levelCd:"",kaiCd:""};
+  if(name && !isBonusLine(name) && !/^発生率/.test(name)){
+   cur={name,cooldown:cd?cd[1]:"",preEffects:[],levelEffects:[],kaiEffects:[],levelPresent:false,kaiPresent:false,levelCd:"",kaiCd:""};
+  }
  }
  flush();
  if(!skills.length){ alert("スキル名を検出できませんでした。"); return {ok:false}; }
  const makeSkill=(item, variant)=>{
   const bag=createEmptyEffectBag(), unparsed=[];
-  (variant === "kai" ? item.kaiEffects : item.levelEffects).forEach(fx=>{
+  // 転生前＝Lv.10（無ければ基礎）、転生後＝改（無ければLv.10）
+  let list;
+  if(variant === "kai") list = item.kaiEffects.length ? item.kaiEffects : (item.levelEffects.length ? item.levelEffects : item.preEffects);
+  else list = item.levelEffects.length ? item.levelEffects : item.preEffects;
+  list.forEach(fx=>{
    let line=fx;
    if(/結界異常/.test(line) && /枚/.test(line) && !/付与/.test(line)) line=line.replace(/枚/,"枚付与");
    if(!wikiParsePrePostEffectLine(line,bag)) unparsed.push(fx);
   });
-  return {name:item.name,cooldown:(variant === "kai" ? item.kaiCd || item.levelCd : item.levelCd) || item.cooldown || "",text:unparsed.join("\n"),effects:bag};
+  const cd = variant === "kai"
+   ? (item.kaiCd || item.levelCd || item.cooldown || "")
+   : (item.levelCd || item.cooldown || "");
+  return {name:item.name,cooldown:cd,text:unparsed.join("\n"),effects:bag};
  };
  const hasKai=skills.slice(0,3).some(item=>item.kaiPresent);
  if(hasKai){
@@ -15443,13 +15476,12 @@ function importWikiIntoSkills(text){
   if(!beforePack) beforePack=emptyPack();
   if(!afterPack) afterPack=JSON.parse(JSON.stringify(beforePack));
   ensureCharExtra(beforePack); ensureCharExtra(afterPack);
-  // 各面を独立させ、改のないスキルは転生後の既存入力を残す。
   beforePack.skills=JSON.parse(JSON.stringify(beforePack.skills));
   afterPack.skills=JSON.parse(JSON.stringify(afterPack.skills));
   skills.slice(0,3).forEach((item,i)=>{
-   if(item.levelPresent) beforePack.skills[i]=makeSkill(item,"level");
+   if(item.levelPresent || item.preEffects.length) beforePack.skills[i]=makeSkill(item,"level");
    if(item.kaiPresent) afterPack.skills[i]=makeSkill(item,"kai");
-   else if(newRebirth && item.levelPresent) afterPack.skills[i]=JSON.parse(JSON.stringify(beforePack.skills[i]));
+   else if(newRebirth && (item.levelPresent || item.preEffects.length)) afterPack.skills[i]=JSON.parse(JSON.stringify(beforePack.skills[i]));
   });
   switchEditVariant(selectedSide,true);
   const paste=document.getElementById("wikiSkillsPaste"); if(paste) paste.value=text;
@@ -15562,12 +15594,95 @@ function importWikiIntoAttack(attackKey, text){
   }
   // 失敗時は従来パーサへフォールスルー
  }
+  const tableSplit = splitWikiBulletPowerTables(raw);
  const tokMap = wikiParseTokkouDetails(raw);
  try{
   if(/速力のn%を攻撃力|速力の\d+%を攻撃力/.test(raw)) window.__wikiRatioType = "斬裂弾";
   else if(/防御力のn%を攻撃力|防御力の\d+%を攻撃力/.test(raw)) window.__wikiRatioType = "硬質弾";
   else window.__wikiRatioType = "斬裂弾";
  }catch(e){ window.__wikiRatioType = "斬裂弾"; }
+
+ // ---- 威力表が2つ：前半＝転生前、後半＝転生後 ----
+ if(tableSplit.dual){
+  try{
+   if(!rebirthEnabled) setRebirthUI(true, editVariant || "before");
+  }catch(e){}
+  try{
+   const snap = snapshotFormToPack();
+   if(editVariant === "after") afterPack = snap; else beforePack = snap;
+  }catch(e){}
+  if(!beforePack) beforePack = emptyPack();
+  if(!afterPack) afterPack = JSON.parse(JSON.stringify(beforePack));
+  if(!beforePack.attacks) beforePack.attacks = {};
+  if(!afterPack.attacks) afterPack.attacks = {};
+
+  // 名称・ブースト・前後効果は共通テキストから（転生前テキスト優先）
+  const metaText = (tableSplit.prefixText || tableSplit.beforeText || raw);
+  const metaLines = metaText.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+  let nameSet = false;
+  for(const line of metaLines){
+   if(wikiLooksLikeOrphanSpellName(line)){ a.name = String(line||"").trim(); nameSet = true; break; }
+   const atk = wikiParseAttackTitle(line, {});
+   if(atk && atk.name){ a.name = String(atk.name||"").trim(); nameSet = true; break; }
+  }
+  for(const line of metaLines){
+   const bp = wikiParseBoostPattern(line);
+   if(bp){ a.boostPattern = bp; try{ applyBoostPatternToAttack(attackKey, bp); }catch(e){} break; }
+  }
+  try{ wikiImportPrePostEffects(a, metaText); syncBanReleaseEditor(); }catch(e){}
+
+  const listBefore = collectWikiBulletRowsFromText(tableSplit.beforeText);
+  const listAfter = collectWikiBulletRowsFromText(tableSplit.afterText);
+
+  // 現在の attackData をベースに両パックへコピーしてから威力だけ差し替え
+  const baseAtk = JSON.parse(JSON.stringify(a));
+  const beforeAtk = JSON.parse(JSON.stringify(baseAtk));
+  const afterAtk = JSON.parse(JSON.stringify(baseAtk));
+  const rb = applyWikiBulletRowsToAttack(beforeAtk, listBefore, tokMap);
+  const ra = applyWikiBulletRowsToAttack(afterAtk, listAfter, tokMap);
+  beforePack.attacks[attackKey] = beforeAtk;
+  afterPack.attacks[attackKey] = afterAtk;
+
+  // 編集中の面を attackData に反映
+  const curAtk = (editVariant === "after") ? afterAtk : beforeAtk;
+  Object.keys(a).forEach(k=>{ try{ delete a[k]; }catch(e){} });
+  Object.assign(a, JSON.parse(JSON.stringify(curAtk)));
+
+  const nameInp = document.querySelector(`[data-attack-name="${attackKey}"]`);
+  if(nameInp && a.name) nameInp.value = a.name;
+  try{ buildBulletsEditorUI(attackKey); }catch(e){}
+  try{ bindBulletBulkTools(attackKey); }catch(e){}
+  try{
+   const as = document.getElementById("as-"+attackKey);
+   if(as && typeof buildSpecialControlsForObject === "function")
+    buildSpecialControlsForObject("att-"+attackKey, a, as);
+  }catch(e){}
+  try{
+   const previousBody = document.getElementById("attack-body-"+attackKey);
+   const importState = {
+    attackOpen: !!previousBody?.closest(".attack-accordion")?.classList.contains("open"),
+    sections: [...(previousBody?.querySelectorAll("[data-bullet-import]") || [])].map(el=>[el.dataset.bulletImport, el.open]),
+    fields: ["wiki-attack-paste-","stats-attack-paste-","bulk-import-","bulk-import-mode-"].map(prefix=>[prefix,document.getElementById(prefix+attackKey)?.value])
+   };
+   initEditors();
+   const body = document.getElementById("attack-body-"+attackKey);
+   const wrapper = body?.closest(".attack-accordion");
+   if(importState.attackOpen && body && wrapper){
+    body.classList.add("open"); wrapper.classList.add("open");
+    const icon=wrapper.querySelector(".attack-acc-icon"); if(icon) icon.textContent="▲";
+   }
+   importState.sections.forEach(([name,open])=>{const el=body?.querySelector(`[data-bullet-import="${name}"]`); if(el) el.open=open;});
+   importState.fields.forEach(([prefix,value])=>{const el=document.getElementById(prefix+attackKey); if(el && value != null) el.value=value;});
+  }catch(e){ console.warn(e); }
+
+  const st = document.getElementById("wiki-attack-status-"+attackKey);
+  const msg = (nameSet ? "名前・" : "") + "転生前"+rb.list.length+"発 / 転生後"+ra.list.length+"発";
+  if(st) st.textContent = msg + " を取り込みました（表を分割）";
+  if(!rb.list.length && !ra.list.length) alert("弾の行を見つけられませんでした。");
+  else alert("取り込みました：\n" + msg + "\n（1つ目の表→転生前、2つ目の表→転生後）");
+  return;
+ }
+
  const lines = raw.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
  const bulletBucket = [];
  let curP = "P0";
