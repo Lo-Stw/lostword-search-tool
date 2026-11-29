@@ -15174,11 +15174,162 @@ function parseBulletStatsOnly(raw, attackKey){
  if(!rows.length || !rows.some(row=>fields.some(key=>row[key] !== "" && row[key] != null))) return {error:"威力・命中・CRIの数値が見つかりませんでした。"};
  return {rows};
 }
+/* ===== 威力表が2つ貼られた場合：前半＝転生前、後半＝転生後 ===== */
+/** 威力表のヘッダー行（P 属性 弾幕名 陰陽 弾種別 威力 …）か */
+function wikiIsBulletTableHeaderLine(line){
+ const t = wikiFlattenTableLine(String(line||"").normalize("NFKC")).split(/\t+|\s+/).map(wikiNormToken).filter(Boolean);
+ return t[0] === "P" && t.includes("属性") && t.includes("威力");
+}
+/** 貼り付けを「1つ目の表（転生前）」「2つ目の表（転生後）」に分ける */
+function splitWikiBulletPowerTables(raw){
+ const lines = String(raw||"").replace(/\r\n?/g,"\n").split("\n");
+ let idx = [];
+ lines.forEach((l,i)=>{ if(wikiIsBulletTableHeaderLine(l)) idx.push(i); });
+ if(idx.length < 2){
+  // ヘッダー行が無い貼り付け：Pが「0」の行が2回出たら、2回目から後半（転生後）
+  idx = [];
+  lines.forEach((l,i)=>{
+   const t = wikiFlattenTableLine(String(l||"").normalize("NFKC")).split(/\t+|\s+/).map(wikiNormToken).filter(Boolean);
+   if(t[0] === "0" && t.some(x=>/^[日月火水木金土星無]属性$/.test(x))) idx.push(i);
+  });
+ }
+ if(idx.length < 2) return { dual:false, beforeText:"", afterText:"", prefixText:"", extra:0 };
+ return {
+  dual: true,
+  prefixText: lines.slice(0, idx[0]).join("\n"),
+  beforeText: lines.slice(idx[0], idx[1]).join("\n"),
+  afterText: lines.slice(idx[1], idx[2] ?? lines.length).join("\n"),
+  extra: Math.max(0, idx.length - 2)
+ };
+}
+/** 表のテキストからバレット行（名前・属性・弾種・威力…）を集める */
+function collectWikiBulletRowsFromText(text){
+ const lines = String(text||"").split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+ const bulletBucket = [];
+ let curP = "P0";
+ let inPrePost = false;
+ for(const line of lines){
+  if(/攻撃前効果|攻撃後効果/.test(line)){ inPrePost = true; continue; }
+  if(inPrePost){
+   if(wikiIsHeaderLine(line) || wikiLooksLikeBulletStart(line.split(/\s+/)) || wikiParseBoostPattern(line) || /^[0-3]\b/.test(line)){
+    inPrePost = false;
+   } else continue;
+  }
+  if(wikiIsHeaderLine(line) || wikiIsIgnoreLine(line)) continue;
+  if(/^特攻(?:\.jpg)?\d+/.test(line)) continue;
+  if(/レベル別性能/.test(line)) continue;
+  let toks = wikiFlattenTableLine(line).split(/\t+|\s{2,}|／/).join("\t").split(/\t|\s+/).map(wikiNormToken).filter(Boolean);
+  if(bulletBucket.length && !wikiLooksLikeBulletStart(toks) && toks.every(t => wikiParseSpecialToken(t) || /^\d+%$/.test(t) || /^\d+\.\d+$/.test(t) || t==="-")){
+   toks.forEach(t=>{
+    const sp = wikiParseSpecialToken(t);
+    if(sp) bulletBucket[bulletBucket.length-1].specials.push(sp);
+   });
+   continue;
+  }
+  if(!wikiLooksLikeBulletStart(toks) && !/^[0-3]\b/.test(line) && !/^\|?\s*[0-3]\b/.test(line)) continue;
+  const row = wikiParseBulletRow(toks, curP);
+  if(row.p) curP = row.p;
+  if(row.name || row.bulletType || row.attr || row.power) bulletBucket.push(row);
+ }
+ return bulletBucket;
+}
+/** バレット行を攻撃データ(a)へ反映（最大6発）。反映した行と使われた特殊を返す */
+function applyWikiBulletRowsToAttack(a, bulletBucket, tokMap){
+ if(!Array.isArray(a.bullets)) a.bullets = [];
+ while(a.bullets.length < 6) a.bullets.push(createBulletStructure(a.bullets.length+1));
+ if(!a.specials) a.specials = {};
+ SPECIALS.forEach(x=>{ if(a.specials[x]==null) a.specials[x]=false; });
+ if(!Array.isArray(a.buffAllowedStats)) a.buffAllowedStats = [];
+ if(!Array.isArray(a.debuffAllowedStats)) a.debuffAllowedStats = [];
+ const usedSpecials = new Set();
+ const usedBuffStats = new Set();
+ const usedDebuffStats = new Set();
+ const list = (bulletBucket || []).slice(0, 6);
+ list.forEach((row, idx)=>{
+  const b = a.bullets[idx] || createBulletStructure(idx+1);
+  if(row.name) b.name = row.name;
+  if(row.attr) b.attr = row.attr;
+  if(row.kind) b.kind = row.kind;
+  if(row.bulletType) b.bulletType = row.bulletType;
+  if(row.count) b.count = row.count;
+  if(row.p) b.pStage = row.p;
+  if(row.power !== undefined && row.power !== "") b.power = row.power;
+  if(row.accuracy !== undefined && row.accuracy !== "") b.accuracy = row.accuracy;
+  if(row.critical !== undefined && row.critical !== "") b.critical = row.critical;
+  b.specials = b.specials || {};
+  SPECIALS.forEach(x=>{ if(b.specials[x]==null) b.specials[x]=false; });
+  b.buffs = [];
+  b.debuffs = [];
+  b.abnormalEntries = [];
+  (row.specials||[]).forEach(sp=> wikiApplySpecialToBullet(b, sp, tokMap));
+  SPECIALS.forEach(x=>{ if(b.specials[x]) usedSpecials.add(x); });
+  (b.buffs||[]).forEach(bf=>{ if(bf && bf.stat) usedBuffStats.add(bf.stat); });
+  (b.debuffs||[]).forEach(df=>{ if(df && df.stat) usedDebuffStats.add(df.stat); });
+  a.bullets[idx] = b;
+ });
+ usedSpecials.forEach(sp=>{ a.specials[sp] = true; });
+ usedBuffStats.forEach(st=>{ if(!a.buffAllowedStats.includes(st)) a.buffAllowedStats.push(st); });
+ usedDebuffStats.forEach(st=>{ if(!a.debuffAllowedStats.includes(st)) a.debuffAllowedStats.push(st); });
+ const attrs = [...new Set(list.map(x=>x.attr).filter(Boolean))];
+ const types = [...new Set(list.map(x=>x.bulletType).filter(Boolean))];
+ if(attrs.length) a.attributes = attrs;
+ if(types.length) a.bulletTypes = types;
+ return { list, usedSpecials };
+}
+/** 取り込んだ威力・命中・CRIを、攻撃データのバレットへ書き込む */
+function applyBulletStatsRowsToAttackObj(attackObj, rows){
+ if(!attackObj) return 0;
+ if(!Array.isArray(attackObj.bullets)) attackObj.bullets = [];
+ let changed = 0;
+ (rows||[]).forEach((row,i)=>{
+  const fields = ["power","accuracy","critical"].filter(key=>row[key] !== "" && row[key] != null);
+  if(!fields.length) return;
+  if(!attackObj.bullets[i]) attackObj.bullets[i] = createBulletStructure(i+1);
+  fields.forEach(key=>{ attackObj.bullets[i][key] = String(row[key]); });
+  changed++;
+ });
+ return changed;
+}
+
 function importBulletStatsOnly(attackKey, raw){
  const attack = attackData[attackKey];
  const status = document.getElementById("stats-attack-status-"+attackKey);
  const show = message=>{ if(status) status.textContent=message; };
  if(!attack || attack.range === "補助"){ show("バレットのない攻撃には取り込めません。"); return; }
+  // 威力表が2つ：1つ目の表＝転生前、2つ目の表＝転生後
+ const dual = isGamerchPaste(String(raw||"")) ? { dual:false } : splitWikiBulletPowerTables(raw);
+ if(dual.dual){
+  const pb = parseBulletStatsOnly(dual.beforeText, attackKey);
+  if(pb.error){ show("転生前（1つ目の表）：" + pb.error); return; }
+  const pa = parseBulletStatsOnly(dual.afterText, attackKey);
+  if(pa.error){ show("転生後（2つ目の表）：" + pa.error); return; }
+  try{ if(!rebirthEnabled) setRebirthUI(true, editVariant || "before"); }catch(e){}
+  try{
+   const snap = snapshotFormToPack();
+   if(editVariant === "after") afterPack = snap; else beforePack = snap;
+  }catch(e){}
+  if(!beforePack) beforePack = emptyPack();
+  if(!afterPack) afterPack = JSON.parse(JSON.stringify(beforePack));
+  if(!beforePack.attacks) beforePack.attacks = {};
+  if(!afterPack.attacks) afterPack.attacks = {};
+  [beforePack, afterPack].forEach(pk=>{
+   if(!pk.attacks[attackKey]) pk.attacks[attackKey] = JSON.parse(JSON.stringify(attack));
+  });
+  const cb = applyBulletStatsRowsToAttackObj(beforePack.attacks[attackKey], pb.rows);
+  const ca = applyBulletStatsRowsToAttackObj(afterPack.attacks[attackKey], pa.rows);
+  // いま編集中の面（転生前／転生後）は、画面の入力欄にも反映
+  const curRows = (editVariant === "after") ? pa.rows : pb.rows;
+  applyBulletStatsRowsToAttackObj(attack, curRows);
+  curRows.forEach((row,i)=>{
+   ["power","accuracy","critical"].forEach(key=>{
+    if(row[key] === "" || row[key] == null) return;
+    const input = document.getElementById(`blt-${attackKey}-${i+1}-${key}`);
+    if(input) input.value = String(row[key]);
+   });
+  });
+  show(`転生前 ${cb}発・転生後 ${ca}発の数値を取り込みました。（1つ目の表→転生前、2つ目の表→転生後）` + (dual.extra ? `　※3つ目以降の表${dual.extra}件は無視しました。` : ""));
+  return;
+ }
  const parsed = parseBulletStatsOnly(raw,attackKey);
  if(parsed.error){ show(parsed.error); return; }
  if(!Array.isArray(attack.bullets)) attack.bullets = [];
