@@ -14206,6 +14206,14 @@ function wikiParseBulletRow(tokens, currentP){
  };
 }
 
+/** 発生率n%で追加効果 → bonusPct（n） */
+function wikiParseBonusPct(str){
+ const s = String(str||"");
+ const m = s.match(/発生率\s*(\d+(?:\.\d+)?)\s*%/)
+  || s.match(/追加効果\s*(\d+(?:\.\d+)?)\s*%/)
+  || s.match(/\[?\s*発生率\s*(\d+(?:\.\d+)?)/);
+ return m ? m[1] : "";
+}
 /** 範囲表記 2~3 / 2〜3 / 2-3 → 最大値を返す */
 function wikiTakeMaxRange(str){
  const s = String(str||"");
@@ -14243,7 +14251,7 @@ function wikiParsePrePostEffectLine(line, bag){
    else if(/相手単体|対象/.test(s)) tgt = "相手単体";
    const stacks = wikiTakeMaxRange(m[2]) || m[2];
    const tm = s.match(/[（(]\s*(\d+)\s*[TtＴｔ]\s*[）)]/) || s.match(/(\d+)\s*[TtＴｔ](?![A-Za-z一-龥])/);
-   bag.barrierAbnormals.push({ target:tgt, name:m[1], stacks, turns: tm?tm[1]:"", bonusPct:"" });
+   bag.barrierAbnormals.push({ target:tgt, name:m[1], stacks, turns: tm?tm[1]:"", bonusPct: wikiParseBonusPct(s) });
    return true;
   }
  }
@@ -14255,8 +14263,7 @@ function wikiParsePrePostEffectLine(line, bag){
    let dir = /ダウン|低下/.test(m[4]) ? "ダウン" : "アップ";
    const stages = wikiTakeMaxRange(m[3]) || m[3];
    const tm = s.match(/[（(]\s*(\d+)\s*[TtＴｔ]\s*[）)]/) || s.match(/(\d+)\s*[TtＴｔ](?![A-Za-z一-龥])/);
-   const bm = s.match(/発生率\s*(\d+(?:\.\d+)?)\s*%/);
-   bag.ranks.push({ target:tgt, stat:m[2], dir, stages, turns: tm?tm[1]:"", bonusPct: bm?bm[1]:"" });
+   bag.ranks.push({ target:tgt, stat:m[2], dir, stages, turns: tm?tm[1]:"", bonusPct: wikiParseBonusPct(s) });
    return true;
   }
  }
@@ -14264,7 +14271,7 @@ function wikiParsePrePostEffectLine(line, bag){
  {
   const m = s.match(/(自身|味方全体)の(?:体力|HP).*?(\d+(?:\.\d+)?)\s*%/);
   if(m && /回復/.test(s)){
-   bag.heals.push({ target:m[1], percent:m[2], bonusPct:"" });
+   bag.heals.push({ target:m[1], percent:m[2], bonusPct: wikiParseBonusPct(s) });
    return true;
   }
  }
@@ -14272,7 +14279,7 @@ function wikiParsePrePostEffectLine(line, bag){
  {
   const m = s.match(/(自身|味方全体)の結界を.*?(\d+(?:\.\d+)?(?:\s*[~～〜\-－]\s*\d+(?:\.\d+)?)?)\s*枚/);
   if(m && /増加|付与/.test(s)){
-   bag.barriers.push({ target:m[1], stacks: wikiTakeMaxRange(m[2])||m[2], bonusPct:"" });
+   bag.barriers.push({ target:m[1], stacks: wikiTakeMaxRange(m[2])||m[2], bonusPct: wikiParseBonusPct(s) });
    return true;
   }
  }
@@ -14280,7 +14287,7 @@ function wikiParsePrePostEffectLine(line, bag){
  {
   const m = s.match(/(自身|味方全体)の霊力を.*?(\d+(?:\.\d+)?)/);
   if(m && /上昇|増加/.test(s)){
-   bag.spiritPowers.push({ target:m[1], amount:m[2], bonusPct:"" });
+   bag.spiritPowers.push({ target:m[1], amount:m[2], bonusPct: wikiParseBonusPct(s) });
    return true;
   }
  }
@@ -15461,7 +15468,12 @@ function importWikiIntoSkills(text){
   const cd = variant === "kai"
    ? (item.kaiCd || item.levelCd || item.cooldown || "")
    : (item.levelCd || item.cooldown || "");
-  return {name:item.name,cooldown:cd,text:unparsed.join("\n"),effects:bag};
+  // 改がある転生後だけスキル名末尾に「 改」。Lv.10のみなら付けない
+  let name = String(item.name || "").replace(/\s*改\s*$/,"").trim();
+  if(variant === "kai" && item.kaiPresent && name){
+   name = name + " 改";
+  }
+  return {name,cooldown:cd,text:unparsed.join("\n"),effects:bag};
  };
  const hasKai=skills.slice(0,3).some(item=>item.kaiPresent);
  if(hasKai){
