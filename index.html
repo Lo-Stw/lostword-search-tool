@@ -4973,6 +4973,15 @@ function updateStatsUnknownUI(){
  wrap.style.display = (!!rebirthEnabled && editVariant === "after") ? "flex" : "none";
 }
 
+
+/** 能力は転生前後で共通 */
+function syncSharedAbilities(from){
+ const src = (from && from.abilities) ? from.abilities : abilityData;
+ try{ abilityData = normalizeAbilityData(JSON.parse(JSON.stringify(src))); }catch(e){}
+ if(beforePack) beforePack.abilities = JSON.parse(JSON.stringify(abilityData));
+ if(afterPack) afterPack.abilities = JSON.parse(JSON.stringify(abilityData));
+}
+
 function switchEditVariant(variant, skipSave){
  if(rebirthEnabled && !skipSave){
   const snap = snapshotFormToPack();
@@ -4988,6 +4997,15 @@ function switchEditVariant(variant, skipSave){
  if(aBtn) aBtn.classList.toggle("selected", editVariant==="after");
  if(hint) hint.textContent = editVariant==="after" ? "現在：転生後の情報を編集中" : "現在：転生前の情報を編集中";
  loadPackToForm(editVariant==="after" ? afterPack : beforePack);
+ // 能力は転生前後で共通のため、切替後も共有データを維持
+ try{
+  const sharedAb = (beforePack && beforePack.abilities) || (afterPack && afterPack.abilities) || abilityData;
+  abilityData = normalizeAbilityData(JSON.parse(JSON.stringify(sharedAb)));
+  if(beforePack) beforePack.abilities = JSON.parse(JSON.stringify(abilityData));
+  if(afterPack) afterPack.abilities = JSON.parse(JSON.stringify(abilityData));
+  if(typeof initAbilities === "function") initAbilities();
+  if(typeof bindAbilityUI === "function") bindAbilityUI();
+ }catch(e){}
  updateStatsUnknownUI();
 }
 
@@ -8640,14 +8658,13 @@ function formatDamageDownHtml(ss, matched, options = {}){
  const cls = "tag-debuff";
  const mkLine = (line)=>{
   if(!line) return "";
-  // 他の特殊スキルと同じ：タグ名 + 詳細テキスト
-  return `<div class="skill-detail-line" style="margin:6px 0;line-height:1.5;">${tagWithHl(name, !!matched, cls)} <span style="font-size:13px;font-weight:700;opacity:1;">${colorizeEffectText(line)}</span></div>`;
+  return specialSkillDetailLineHtml(name, line, !!matched, options);
  };
  const ddObj = getDamageDownSkill(ss);
  if(!ddObj?.enabled) return "";
  const xcList = ddObj.xcEnabled && Array.isArray(ddObj.xc?.list)
   ? ddObj.xc.list.filter(item=>item && (item.kind || item.target || item.ratio || specialTurnsSuffix(item))) : [];
- if(!list.length && !xcList.length) return `<div class="skill-detail-line">${tagWithHl(name, !!matched, cls)}</div>`;
+ if(!list.length && !xcList.length) return specialSkillDetailLineHtml(name, "", !!matched, options);
  const parts = [];
  list.forEach(item=>{
   let line = formatDamageDownLine(item, options);
@@ -8771,7 +8788,8 @@ function formatSpecialSkillBaseText(name, d, options = {}){
    : "";
   const line = (tgt, n, xc)=>{
    const num = (n !== "" && n != null) ? String(n) : "1";
-   let s = tgt + "に付与(" + num + "個)";
+   // 例: 自身にファストを付与(2個) / 味方全体にチャージを付与(1個)
+   let s = tgt + "に" + skillLabel + "を付与(" + num + "個)";
    if(xc) s += "(X-Change時のみ)";
    if(rateSuf) s += " " + rateSuf;
    return s;
@@ -8988,16 +9006,16 @@ if(name === "蓄積"){
    const down = /ダウン|低下|減/.test(String(it.dir||""));
    const verb = down ? "ダウン" : (it.stat === "霊力" ? "上昇" : "アップ");
    if(it.stat === "霊力"){
-    return tg + "の霊力を" + n + "%×チーム内の仲間の式の種類に応じて" + verb;
+    return tg + "の霊力を" + n + "%×チーム内の式の種類数に応じて" + verb;
    }
    if(it.stat === "攻撃時CRI率"){
-    return tg + "の攻撃時CRI率を" + n + "%×チーム内の仲間の式の種類に応じて" + verb;
+    return tg + "の攻撃時CRI率を" + n + "%×チーム内の式の種類数に応じて" + verb;
    }
    if(it.stat === "ダメージ" || it.stat === "CRIダメージ"){
-    return tg + "の与える" + it.stat + "を" + n + "%×チーム内の仲間の式の種類に応じて" + verb;
+    return tg + "の与える" + it.stat + "を" + n + "%×チーム内の式の種類数に応じて" + verb;
    }
    // 陽攻・CRI防御などの各ステータス
-   return tg + "の" + it.stat + "を" + n + "%×チーム内の仲間の式の種類に応じて" + verb;
+   return tg + "の" + it.stat + "を" + n + "%×チーム内の式の種類数に応じて" + verb;
   }).filter(Boolean);
   return parts.length ? parts.join(String.fromCharCode(10)) : "";
  }
@@ -9138,6 +9156,36 @@ function pickRank2Source(it){
   if(it[k] !== undefined && it[k] !== null && String(it[k]).trim() !== "") return String(it[k]).trim();
  }
  return "";
+}
+function rank2ItemIsFilled(it){
+ if(!it || typeof it !== "object") return false;
+ const stat = String(it.stat || it.status || it.statName || "").trim();
+ const stage = (it.stage != null && it.stage !== "") ? it.stage
+  : (it.rank != null && it.rank !== "") ? it.rank
+  : (it.value != null && it.value !== "") ? it.value : "";
+ return !!(stat && stage !== "" && stage != null);
+}
+/** RANKⅡがオンのまま空行だけ残っている状態を解消 */
+function sanitizeRank2SkillData(d){
+ if(!d || typeof d !== "object") return d;
+ if(!Array.isArray(d.list)) d.list = [];
+ d.list = d.list.filter(rank2ItemIsFilled);
+ if(d.xc && typeof d.xc === "object"){
+  if(!Array.isArray(d.xc.list)) d.xc.list = [];
+  d.xc.list = d.xc.list.filter(rank2ItemIsFilled);
+  if(!d.xc.list.length){ d.xcEnabled = false; }
+ }
+ if(!d.list.length && !(d.xc && d.xc.list && d.xc.list.length)){
+  d.enabled = false;
+ }
+ return d;
+}
+function sanitizeAllRank2Skills(ss){
+ if(!ss || typeof ss !== "object") return ss;
+ ["RANKⅡバフ","RANKⅡデバフ","永続バフ","永続デバフ"].forEach(k=>{
+  if(ss[k]) sanitizeRank2SkillData(ss[k]);
+ });
+ return ss;
 }
 function normalizeSpecialSkillsObject(ss){
  if(!ss || typeof ss !== "object") return {};
@@ -9320,6 +9368,25 @@ function projectSpecialSkills(ss, matches, asXc = false){
  return out;
 }
 const SPECIAL_SPELL_LOC_RE = /^(spell1|spell2|lastWord):(pre|post)$/;
+/** 特殊スキル1行：丸タグではなく中点付きテキスト（スキル欄と同系統） */
+function specialSkillDetailLineHtml(name, detailText, matched, options){
+ options = options || {};
+ const hideName = !!(options.hideSkillName || options.hideActivationSource);
+ const detail = String(detailText || "").trim();
+ let body = "";
+ if(hideName){
+  body = detail || "";
+ }else if(detail){
+  body = String(name || "") + "：" + detail;
+ }else{
+  body = String(name || "");
+ }
+ if(!body) return "";
+ const cls = matched ? "skill-effect-text skill-effect-match" : "skill-effect-text";
+ // colorizeEffectText は HTML を返す場合があるので、名前部分は先に結合してから着色
+ const colored = (typeof colorizeEffectText === "function") ? colorizeEffectText(body) : (typeof esc === "function" ? esc(body) : body);
+ return `<div class="${cls}" style="margin:2px 0;line-height:1.55;">・${colored}</div>`;
+}
 function formatSpecialSkillsHtml(ss, opts){
  const options = opts || {};
  const src = normalizeSpecialSkillsObject(ss);
@@ -9394,14 +9461,15 @@ function formatSpecialSkillsContent(ss, options){
      let detail = formatRank2DetailLine(item, x, options);
      detail = withXChangeOnlySuffix(detail, asXc ? { xChangeOnly:true } : ss[x]);
      if(detail){
-      parts.push(`<div class="skill-detail-line" style="margin:6px 0;line-height:1.5;">${tagWithHl(x, matched, cls)} <span style="font-size:13px;font-weight:700;opacity:1;">${colorizeEffectText(detail)}</span></div>`);
+      parts.push(specialSkillDetailLineHtml(x, detail, matched, options));
      }else{
-      parts.push(`<div class="skill-detail-line" style="margin:6px 0;">${tagWithHl(x, matched, cls)}${(asXc||ss[x].xChangeOnly)?' <span style="font-size:12px;">(X-Change時のみ)</span>':''}</div>`);
+      const only = (asXc||ss[x].xChangeOnly) ? "(X-Change時のみ)" : "";
+      parts.push(specialSkillDetailLineHtml(x, only, matched, options));
      }
     });
    };
    if(list.length) pushRank2List(list, false);
-   else parts.push(tagWithHl(x, matched, cls));
+   else parts.push(specialSkillDetailLineHtml(x, "", matched, options));
    pushRank2List(xcList, true);
   }else if(x === "永続バフ" || x === "永続デバフ"){
    let list = Array.isArray(ss[x].list) ? ss[x].list.slice() : [];
@@ -9412,11 +9480,11 @@ function formatSpecialSkillsContent(ss, options){
     if(!detail) return false;
     detail.split("\n").forEach(line=>{
      const text = withXChangeOnlySuffix(line, xc ? { xChangeOnly:true } : d);
-     parts.push(`<div class="skill-detail-line" style="margin:6px 0;line-height:1.5;">${tagWithHl(x, matched, cls)} <span style="font-size:13px;font-weight:700;opacity:1;">${esc(text)}</span></div>`);
+     parts.push(specialSkillDetailLineHtml(x, text, matched, options));
     });
     return true;
    };
-   if(!render({ ...ss[x], list })) parts.push(tagWithHl(x, matched, cls));
+   if(!render({ ...ss[x], list })) parts.push(specialSkillDetailLineHtml(x, "", matched, options));
    if(ss[x].xcEnabled && ss[x].xc) render(ss[x].xc, true);
     }else if(x === "X-Change"){
    const matched = isFilterMatch(x, selected.char);
@@ -9427,7 +9495,7 @@ function formatSpecialSkillsContent(ss, options){
    if(effect){
     const lines = effect.split(String.fromCharCode(10)).map(s=>s.trim()).filter(Boolean).map(line=>withXChangeOnlySuffix(line + specialTurnsSuffix(ss[x]), ss[x]));
     body += lines.map(line =>
-     `<div class="skill-detail-line" style="margin:6px 0;line-height:1.5;">${tagWithHl(x, matched, "")} <span style="font-size:13px;font-weight:700;opacity:1;">${colorizeEffectText(line)}</span></div>`
+     specialSkillDetailLineHtml(x, line, matched, options)
     ).join("");
    }
    if(partners.length){
@@ -9444,11 +9512,12 @@ function formatSpecialSkillsContent(ss, options){
      }
      return `<span class="tag tag-kind">${esc(label)}</span>`;
     }).filter(Boolean).join(" ");
-    body += `<div class="skill-detail-line" style="margin:6px 0;line-height:1.5;">${effect ? "" : tagWithHl(x, matched, "") + suffix} ${links}</div>`;
+    // 対応キャラリンクは残し、スキル名の丸タグは使わない
+    body += `<div class="skill-effect-text" style="margin:2px 0;line-height:1.55;">・${effect ? "" : (matched ? `<span class="skill-effect-match">${esc(x)}</span>` : esc(x))}${suffix ? esc(suffix) : ""} ${links}</div>`;
    }
    if(body) parts.push(body);
-   else if(suffix) parts.push(`<div class="skill-detail-line">${tagWithHl(x, matched, "")} ${suffix}</div>`);
-   else parts.push(tagWithHl(x, matched, ""));
+   else if(suffix) parts.push(specialSkillDetailLineHtml(x, suffix, matched, options));
+   else parts.push(specialSkillDetailLineHtml(x, "", matched, options));
    if(ss[x].xcEnabled && ss[x].xc){
     parts.push(formatSpecialSkillsContent({[x]:{ ...ss[x].xc, enabled:true, xcEnabled:false, xChangeOnly:true }}, { ...options, emptyText:"" }));
    }
@@ -9475,13 +9544,13 @@ function formatSpecialSkillsContent(ss, options){
     const lines = String(detail).split(String.fromCharCode(10)).map(s=>s.trim()).filter(Boolean);
     if(lines.length > 1){
      lines.forEach(line=>{
-      parts.push(`<div class="skill-detail-line" style="margin:6px 0;line-height:1.5;">${tagWithHl(x, matchesLine(line), "")} <span style="font-size:13px;font-weight:700;opacity:1;">${colorizeEffectText(line)}</span></div>`);
+      parts.push(specialSkillDetailLineHtml(x, line, matchesLine(line), options));
      });
     }else{
-     parts.push(`<div class="skill-detail-line" style="margin:6px 0;line-height:1.5;">${tagWithHl(x, matchesLine(detail), "")} <span style="font-size:13px;font-weight:700;opacity:1;">${colorizeEffectText(detail)}</span></div>`);
+     parts.push(specialSkillDetailLineHtml(x, detail, matchesLine(detail), options));
     }
    }else{
-    parts.push(tagWithHl(x, matched, ""));
+    parts.push(specialSkillDetailLineHtml(x, "", matched, options));
    }
   }
  });
@@ -11099,11 +11168,15 @@ function renderRank2List(skill, container, d = getSpecialSkillData(skill), sourc
   btn.onclick = ()=>{
    d.list.splice(Number(btn.dataset.rank2Del), 1);
    if(!d.list.length){
-    // 削除後に旧形式の項目が復活しないようにする。
     delete d.stat;
     delete d.stage;
     delete d.rank;
     delete d.source;
+   }
+   sanitizeRank2SkillData(d);
+   if(!d.enabled){
+    const toggle = document.getElementById("ss-" + skill);
+    if(toggle && toggle.classList.contains("on")) toggle.classList.remove("on");
    }
    renderRank2List(skill, container, d, source);
    refreshPeers();
@@ -11163,11 +11236,15 @@ function addRank2Item(skill){
 function removeRank2Item(skill, idx){
  if(!specialData[skill] || !Array.isArray(specialData[skill].list)) return;
  specialData[skill].list.splice(idx, 1);
- if(specialData[skill].list.length === 0){
-  specialData[skill].list.push({ source:"スキル", target:(typeof skill!=="undefined" && skill.includes && skill.includes("デバフ"))?"対象":"自身", stat:"", stage:"" });
+ sanitizeRank2SkillData(specialData[skill]);
+ // 空ならトグルもオフ
+ if(!specialData[skill].enabled){
+  const toggle = document.getElementById("ss-" + skill);
+  if(toggle && toggle.classList.contains("on")) toggle.classList.remove("on");
  }
  const e = document.getElementById("sd-" + skill);
  if(e) renderRank2List(skill, e);
+ try{ refreshSpellRank2Editors(); }catch(err){}
 }
 
 /** 保存直前：DOM上の RANKⅡ 入力を specialData に再同期 */
@@ -11588,6 +11665,7 @@ function initAbilities(){
  const gr = abilityData.graze || {};
 
  e.innerHTML=`
+ <p class="mini" style="margin:0 0 8px;color:#0056b3;font-weight:700;">能力は転生前後で共通です（どちらで編集しても同じ内容になります）。</p>
  <label class="mini" for="abilityName">能力名</label>
  <input id="abilityName" class="input" type="text" placeholder="能力名" value="${esc(abilityData.name || "")}">
  <div class="ability">
@@ -12271,18 +12349,78 @@ function renderSupportEffectBlock(prefix, phase, title, color){
 }
 function renderSupportEffectFields(prefix, obj) {
  ensureSupportEffects(obj);
+ const sharePre = !!obj.sharePreEffects;
+ const sharePost = !!obj.sharePostEffects;
  return `
   <div class="mini">スペカ効果（発動前・発動後）</div>
   <div class="mini" style="margin-top:4px;color:#666;">追加効果％は空欄なら表示しません。表記例：［追加効果n%で＋1］</div>
+  <div class="mini" style="margin:6px 0;color:#0056b3;">転生ありのとき、チェックした側の効果は前後で共通になります（片方だけ違う効果がある場合はチェックを外して個別入力）。</div>
   <details class="spell-effect-acc" open>
    <summary>▼ 発動前効果</summary>
+   <label class="mini" style="display:flex;align-items:center;gap:6px;margin:6px 0;"><input type="checkbox" data-share-spell="${prefix}" data-share-phase="pre" ${sharePre?"checked":""}> 転生前後で共通（発動前）</label>
    <div class="spell-effect-body">${renderSupportEffectBlock(prefix, "pre", "発動前効果", "#004085")}</div>
   </details>
   <details class="spell-effect-acc">
    <summary>▼ 発動後効果</summary>
+   <label class="mini" style="display:flex;align-items:center;gap:6px;margin:6px 0;"><input type="checkbox" data-share-spell="${prefix}" data-share-phase="post" ${sharePost?"checked":""}> 転生前後で共通（発動後）</label>
    <div class="spell-effect-body">${renderSupportEffectBlock(prefix, "post", "発動後効果", "#5c4a7a")}</div>
   </details>
 `;
+}
+function bindSpellShareCheckboxes(root){
+ const scope = root || document;
+ scope.querySelectorAll("[data-share-spell]").forEach(el=>{
+  if(el.dataset.boundShare) return;
+  el.dataset.boundShare = "1";
+  el.addEventListener("change", ()=>{
+   const prefix = el.getAttribute("data-share-spell");
+   const phase = el.getAttribute("data-share-phase");
+   const obj = typeof getTargetObjectByPrefix === "function" ? getTargetObjectByPrefix(prefix) : null;
+   if(!obj) return;
+   if(phase === "pre") obj.sharePreEffects = !!el.checked;
+   else obj.sharePostEffects = !!el.checked;
+   try{ syncSharedSpellPhase(prefix, phase); }catch(e){ console.warn(e); }
+  });
+ });
+}
+/** 指定フェーズの効果を転生前後の両パックへ同期 */
+function syncSharedSpellPhase(prefix, phase){
+ const obj = getTargetObjectByPrefix(prefix);
+ if(!obj || !rebirthEnabled) return;
+ const key = String(prefix||"").replace(/^att-/,"");
+ // prefix is like "spell1" from attack keys
+ let attackKey = key;
+ if(prefix.startsWith("att-")) attackKey = prefix.slice(4);
+ // attack editor uses attack key as prefix without att-
+ if(attackData[prefix]) attackKey = prefix;
+ else if(attackData[key]) attackKey = key;
+ const bagKey = phase === "pre" ? "preEffects" : "postEffects";
+ const shareKey = phase === "pre" ? "sharePreEffects" : "sharePostEffects";
+ if(!obj[shareKey]) return;
+ const bag = JSON.parse(JSON.stringify(ensureEffectBagShape(obj[bagKey] || {})));
+ obj[bagKey] = bag;
+ const apply = (pack)=>{
+  if(!pack) return;
+  if(!pack.attacks) pack.attacks = {};
+  if(!pack.attacks[attackKey]) pack.attacks[attackKey] = JSON.parse(JSON.stringify(obj));
+  pack.attacks[attackKey][bagKey] = JSON.parse(JSON.stringify(bag));
+  pack.attacks[attackKey][shareKey] = true;
+ };
+ apply(beforePack);
+ apply(afterPack);
+ if(attackData[attackKey]){
+  attackData[attackKey][bagKey] = JSON.parse(JSON.stringify(bag));
+  attackData[attackKey][shareKey] = true;
+ }
+}
+function syncAllSharedSpellEffects(){
+ if(!rebirthEnabled) return;
+ Object.keys(attackData||{}).forEach(k=>{
+  const a = attackData[k];
+  if(!a) return;
+  if(a.sharePreEffects){ try{ syncSharedSpellPhase(k, "pre"); }catch(e){} }
+  if(a.sharePostEffects){ try{ syncSharedSpellPhase(k, "post"); }catch(e){} }
+ });
 }
 function addSupportRank(prefix, phase){
  const obj = getTargetObjectByPrefix(prefix);
@@ -12301,6 +12439,7 @@ function updateSupportRank(prefix, phase, idx, key, value){
  if(!obj) return;
  const r = getSupportBag(obj, phase).ranks[idx];
  if(r) r[key] = value;
+ try{ if((phase==="pre" && obj.sharePreEffects) || (phase==="post" && obj.sharePostEffects)) syncSharedSpellPhase(prefix, phase); }catch(e){}
 }
 function addSupportHeal(prefix, phase){
  const obj = getTargetObjectByPrefix(prefix);
@@ -12319,6 +12458,7 @@ function updateSupportHeal(prefix, phase, idx, key, value){
  if(!obj) return;
  const h = getSupportBag(obj, phase).heals[idx];
  if(h) h[key] = value;
+ try{ if((phase==="pre" && obj.sharePreEffects) || (phase==="post" && obj.sharePostEffects)) syncSharedSpellPhase(prefix, phase); }catch(e){}
 }
 function addSupportBarrier(prefix, phase){
  const obj = getTargetObjectByPrefix(prefix);
@@ -12524,6 +12664,7 @@ function updateSupportBagItem(prefix, phase, key, idx, field, value){
  const bag = getSupportBag(obj, phase);
  if(bag[key] && bag[key][idx]) bag[key][idx][field] = value;
  if(key === "banReleases" && /^(skill-|att-(spell1|spell2|lastWord))/.test(prefix)) syncBanReleaseEditor();
+ try{ if((phase==="pre" && obj.sharePreEffects) || (phase==="post" && obj.sharePostEffects)) syncSharedSpellPhase(prefix, phase); }catch(e){}
 }
 function formatSupportEffectsHtml(bag){
  if(!bag) return "";
@@ -20687,19 +20828,26 @@ async function save(){
   // トークン期限切れ対策
   await ensureFreshSession();
 
+  // 能力・共有スペカ効果を両面へ同期してからスナップショット
+  try{ syncSharedAbilities(); }catch(e){}
+  try{ syncAllSharedSpellEffects(); }catch(e){}
   // いま編集中の面をバッファへ保存
   const currentSnap = snapshotFormToPack();
-  // RANKⅡ 未入力チェック
+  // RANKⅡ：空のままオンだけ残っている場合は自動オフ。中途半端な行だけ弾く
+  try{ sanitizeAllRank2Skills(currentSnap.specialSkills); }catch(e){}
+  try{ sanitizeAllRank2Skills(specialData); }catch(e){}
   for(const k of ["RANKⅡバフ","RANKⅡデバフ"]){
    const d = (currentSnap.specialSkills || {})[k];
    if(d && d.enabled){
     const list = Array.isArray(d.list) ? d.list : [];
-    const bad = !list.length || list.some(it => !it || !String(it.stat||"").trim() || it.stage === "" || it.stage == null);
-    if(bad){
+    const incomplete = list.some(it => it && (String(it.stat||"").trim() || (it.stage !== "" && it.stage != null)) && !rank2ItemIsFilled(it));
+    if(incomplete){
      msg.className="msg err";
-     msg.textContent=k + " の「対象ステータス」と「段階」を入力してください。";
+     msg.textContent=k + " の「対象ステータス」と「段階」を入力してください（未入力の行は削除するか埋めてください）。";
      return;
     }
+    // 有効行が無ければオフ扱い
+    if(!list.filter(rank2ItemIsFilled).length){ d.enabled = false; }
    }
   }
 
@@ -20707,6 +20855,8 @@ async function save(){
    if(editVariant === "after") afterPack = currentSnap;
    else beforePack = currentSnap;
    syncSharedBgm(currentSnap);
+   try{ syncSharedAbilities(currentSnap); }catch(e){}
+   try{ syncAllSharedSpellEffects(); }catch(e){}
   }else{
    beforePack = currentSnap;
    afterPack = null;
@@ -23035,6 +23185,19 @@ async function init(){
  const prefsPromise = isLoggedIn() ? loadUserPrefs() : Promise.resolve();
  await Promise.all([loadPromise, prefsPromise]);
 }
+
+// スペカ効果の転生共通チェック（委譲）
+document.addEventListener("change", function(ev){
+ const el = ev.target;
+ if(!el || !el.matches || !el.matches("[data-share-spell]")) return;
+ const prefix = el.getAttribute("data-share-spell");
+ const phase = el.getAttribute("data-share-phase");
+ const obj = typeof getTargetObjectByPrefix === "function" ? getTargetObjectByPrefix(prefix) : (attackData[prefix] || null);
+ if(!obj) return;
+ if(phase === "pre") obj.sharePreEffects = !!el.checked;
+ else obj.sharePostEffects = !!el.checked;
+ try{ syncSharedSpellPhase(prefix, phase); }catch(e){ console.warn(e); }
+});
 
 init();
 try{ bindWikiImport(); }catch(e){}
