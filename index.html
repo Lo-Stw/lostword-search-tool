@@ -14202,8 +14202,17 @@ const abs = wikiExtractAbnormals(s);
    notes.push("結界異常効果無効"+(abs.length?" ["+abs.join("・")+"]":""));
    return;
   }
-  // 対象に付与 → 反射
-  if(/対象に付与|付与する|反射/.test(s) && hasBarrier){
+  // 対象に付与／受けた時に同じ異常を付与 → 反射
+  // 例：結界異常「帯電」を受けた時、対象に同じ結界異常を付与
+  if(
+   (
+    /対象に\s*(?:同じ\s*)?(?:結界異常を\s*)?付与/.test(s)
+    || /同じ結界異常を\s*付与/.test(s)
+    || /付与する/.test(s)
+    || /反射/.test(s)
+    || (/受けた\s*(?:時|とき)/.test(s) && /付与/.test(s) && hasBarrier)
+   ) && hasBarrier
+  ){
    const imm = wikiEnsureImmunity();
    imm.reflect = true;
    if(abs.length) imm.reflectAbnormal = abs.slice();
