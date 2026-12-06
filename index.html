@@ -9686,6 +9686,8 @@ function effectTurnsField(item, attribute){
  </label>`;
 }
 function specialSourceField(item, panel, skill, index = ""){
+ // X-Change は発動箇所・ターン数の入力不要
+ if(skill === "X-Change") return "";
  const sources = specialEffectSources(item, panel, getActivationLocations(specialData[skill]));
  const current = sources.length === 1 ? sources[0] : "スキル";
  const legacyMultiple = sources.length > 1;
@@ -11068,7 +11070,7 @@ function buildSpecialDetail(skill, e){
    break;
  }
 
- if(!isRowSourceSpecialSkill(skill) && (skill !== "禁止解除" || e.dataset.specialPanel === "xc")) e.insertAdjacentHTML("afterbegin", specialSourceField(d, d, skill));
+ if(skill !== "X-Change" && !isRowSourceSpecialSkill(skill) && (skill !== "禁止解除" || e.dataset.specialPanel === "xc")) e.insertAdjacentHTML("afterbegin", specialSourceField(d, d, skill));
  e.onchange = ev=>{
   const select = ev.target;
   if(!select.matches("[data-special-source]")) return;
