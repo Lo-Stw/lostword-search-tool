@@ -8086,21 +8086,19 @@ function collectSkillDetailOptions(){
 
  collectSpecialSkillObjsFromData("ファスト").forEach(d=>{
   try{ if(typeof normalizeFastChargeData==="function") normalizeFastChargeData(d); }catch(e){}
-  if(d.self){ fastTg.add("自身"); if(d.selfCount!==""&&d.selfCount!=null) fastCnt.add(String(d.selfCount)); }
-  if(d.team){ fastTg.add("味方全体"); if(d.teamCount!==""&&d.teamCount!=null) fastCnt.add(String(d.teamCount)); }
-  if(d.target==="自身"||d.target==="味方全体"){
-   fastTg.add(d.target);
-   if(d.count!==""&&d.count!=null) fastCnt.add(String(d.count));
-  }
+  (Array.isArray(d.list)?d.list:[]).forEach(it=>{
+   if(!it) return;
+   fastTg.add(it.target === "味方全体" ? "味方全体" : "自身");
+   fastCnt.add(String((it.count!==""&&it.count!=null)?it.count:"1"));
+  });
  });
  collectSpecialSkillObjsFromData("チャージ").forEach(d=>{
   try{ if(typeof normalizeFastChargeData==="function") normalizeFastChargeData(d); }catch(e){}
-  if(d.self){ chargeTg.add("自身"); if(d.selfCount!==""&&d.selfCount!=null) chargeCnt.add(String(d.selfCount)); }
-  if(d.team){ chargeTg.add("味方全体"); if(d.teamCount!==""&&d.teamCount!=null) chargeCnt.add(String(d.teamCount)); }
-  if(d.target==="自身"||d.target==="味方全体"){
-   chargeTg.add(d.target);
-   if(d.count!==""&&d.count!=null) chargeCnt.add(String(d.count));
-  }
+  (Array.isArray(d.list)?d.list:[]).forEach(it=>{
+   if(!it) return;
+   chargeTg.add(it.target === "味方全体" ? "味方全体" : "自身");
+   chargeCnt.add(String((it.count!==""&&it.count!=null)?it.count:"1"));
+  });
  });
  collectSpecialSkillObjsFromData("永続バフ").forEach(d=>{
   const list = Array.isArray(d.list) ? d.list : [];
@@ -8461,18 +8459,13 @@ if(selected.char.includes("持続") && has(selected.durationEffect)){
   const d = ss[skillName];
   if(!d || !d.enabled) return false;
   try{ if(typeof normalizeFastChargeData==="function") normalizeFastChargeData(d); }catch(e){}
-  const wantTargets = (targets && targets.length) ? targets : ["自身"];
-  const haveTargets = [];
-  if(d.self) haveTargets.push("自身");
-  if(d.team) haveTargets.push("味方全体");
-  if(!haveTargets.length && (d.target==="自身"||d.target==="味方全体")) haveTargets.push(d.target);
+  const list = Array.isArray(d.list) ? d.list : [];
+  const wantTargets = (targets && targets.length) ? targets : null;
+  const haveTargets = [...new Set(list.map(it=>it && it.target === "味方全体" ? "味方全体" : "自身"))];
   if(!haveTargets.length) return false;
-  if(!matchArray(wantTargets, haveTargets, mode)) return false;
+  if(wantTargets && wantTargets.length && !matchArray(wantTargets, haveTargets, mode)) return false;
   if(counts && counts.length){
-   const haveCounts = [];
-   if(d.self) haveCounts.push(String((d.selfCount!==""&&d.selfCount!=null)?d.selfCount:"1"));
-   if(d.team) haveCounts.push(String((d.teamCount!==""&&d.teamCount!=null)?d.teamCount:"1"));
-   if(d.count!==""&&d.count!=null) haveCounts.push(String(d.count));
+   const haveCounts = list.map(it=>String((it && it.count !== "" && it.count != null) ? it.count : "1"));
    if(!haveCounts.length || !matchArray(counts, haveCounts, mode)) return false;
   }
   return true;
@@ -8788,27 +8781,21 @@ function formatSpecialSkillBaseText(name, d, options = {}){
  if(name === "ファスト" || name === "チャージ"){
   normalizeFastChargeData(d);
   const skillLabel = name;
-  const rateSuf = (d.rateOn && d.rate !== "" && d.rate != null)
-   ? ("発生率" + String(d.rate) + "%で付与")
-   : "";
-  const line = (tgt, n, xc)=>{
-   const num = (n !== "" && n != null) ? String(n) : "1";
-   // 例: 自身にファストを付与(2個) / 味方全体にチャージを付与(1個)
+  const line = (it)=>{
+   const tgt = it.target === "味方全体" ? "味方全体" : "自身";
+   const num = (it.count !== "" && it.count != null) ? String(it.count) : "1";
    let s = tgt + "に" + skillLabel + "を付与(" + num + "個)";
-   if(xc) s += "(X-Change時のみ)";
-   if(rateSuf) s += " " + rateSuf;
+   if(it.xChangeOnly) s += "(X-Change時のみ)";
+   if(it.rateOn && it.rate !== "" && it.rate != null) s += " 発生率" + String(it.rate) + "%で付与";
+   // 発動箇所はスキル欄では省略しうるが、複数ある場合は区別用に付ける
+   if(it.source && it.source !== "スキル" && !options.hideActivationSource){
+    s = String(it.source) + "：" + s;
+   }
    return s;
   };
-  const parts = [];
-  if(d.self) parts.push(line("自身", d.selfCount, false));
-  if(d.team) parts.push(line("味方全体", d.teamCount, false));
-  if(d.xcSelf) parts.push(line("自身", d.xcSelfCount, true));
-  if(d.xcTeam) parts.push(line("味方全体", d.xcTeamCount, true));
-  if(!parts.length && d.target){
-   parts.push(line(d.target === "味方全体" ? "味方全体" : "自身", d.count, false));
-  }
-  if(!parts.length) parts.push(line("自身", "1", false));
-  return parts.join(String.fromCharCode(10));
+  const list = Array.isArray(d.list) ? d.list : [];
+  const parts = list.map(line).filter(Boolean);
+  return parts.length ? parts.join(String.fromCharCode(10)) : ("自身に" + skillLabel + "を付与(1個)");
  }
 
 
@@ -9355,7 +9342,11 @@ function projectSpecialSkills(ss, matches, asXc = false){
  const out = {};
  Object.entries(ss).forEach(([name, root])=>{
   if(!root?.enabled) return;
-  const panel = asXc ? (root.xcEnabled ? root.xc : null) : root;
+  let panel = asXc ? (root.xcEnabled ? root.xc : null) : root;
+  // ファスト・チャージは list 内の xChangeOnly 行で XC を表現するため、xc サブが無くても list を使う
+  if(asXc && !panel && (name === "ファスト" || name === "チャージ") && Array.isArray(root.list) && root.list.some(it=>it && (it.xChangeOnly || it.xc))){
+   panel = root;
+  }
   if(!panel) return;
   const legacy = getActivationLocations(root);
   const projected = { ...panel, enabled:true, xChangeOnly:asXc || !!root.xChangeOnly, xcEnabled:false };
@@ -9365,7 +9356,15 @@ function projectSpecialSkills(ss, matches, asXc = false){
    if(!hasLegacyBanRelease(projected)) return;
   }
   if(isRowSourceSpecialSkill(name) && Array.isArray(panel.list) && panel.list.length){
-   projected.list = panel.list.filter(item=>item && matches(specialEffectSources(item, panel, legacy)));
+   projected.list = panel.list.filter(item=>{
+    if(!item || !matches(specialEffectSources(item, panel, legacy))) return false;
+    // ファスト・チャージ：通常表示と X-Change時のみを分ける
+    if(name === "ファスト" || name === "チャージ"){
+     const xc = !!(item.xChangeOnly || item.xc);
+     return asXc ? xc : !xc;
+    }
+    return true;
+   });
    if(!projected.list.length) return;
   }else if(!matches(specialEffectSources(panel, panel, legacy))) return;
   out[name] = projected;
@@ -9676,7 +9675,7 @@ function collectDamageDownFromSides(sides){
 ========================================================= */
 
 const SPECIAL_ROW_SOURCE_SKILLS = ["RANKⅡバフ","RANKⅡデバフ","永続バフ","永続デバフ",
- "畜力","蓄積","共鳴","響奏","属性強化","弾強化","団結","逆相","持続"];
+ "畜力","蓄積","共鳴","響奏","属性強化","弾強化","団結","逆相","持続","ファスト","チャージ"];
 function isRowSourceSpecialSkill(skill){
  return SPECIAL_ROW_SOURCE_SKILLS.includes(skill) || skill === DD_SKILL || skill === DD_SKILL_LEGACY;
 }
@@ -9836,33 +9835,57 @@ function initSpecialSkills(){
 
 function normalizeFastChargeData(d){
  if(!d || typeof d !== "object") return d;
- // 旧形式 {target, count} → 自身/味方全体の併用形式へ
- if(d.target === "自身" || d.target === "味方全体"){
-  if(d.target === "自身"){
-   if(d.self == null) d.self = true;
-   if((d.selfCount === "" || d.selfCount == null) && d.count != null && d.count !== "")
-    d.selfCount = d.count;
-  }
-  if(d.target === "味方全体"){
-   if(d.team == null) d.team = true;
-   if((d.teamCount === "" || d.teamCount == null) && d.count != null && d.count !== "")
-    d.teamCount = d.count;
-  }
- }
- if(d.self == null) d.self = false;
- if(d.team == null) d.team = false;
- if(d.selfCount == null) d.selfCount = "";
- if(d.teamCount == null) d.teamCount = "";
-
- // 個数未記入は「自身 1個」に揃える
  const emptyCount = (v)=> v === "" || v == null;
- if(!d.self && !d.team){
-  d.self = true;
-  if(emptyCount(d.selfCount)) d.selfCount = "1";
- } else {
-  if(d.self && emptyCount(d.selfCount)) d.selfCount = "1";
-  if(d.team && emptyCount(d.teamCount)) d.teamCount = "1";
+ const pushRow = (source, target, count, extra)=>{
+  const row = {
+   source: source || "スキル",
+   target: (target === "味方全体") ? "味方全体" : "自身",
+   count: emptyCount(count) ? "1" : String(count),
+   rateOn: !!(extra && extra.rateOn),
+   rate: (extra && extra.rate != null) ? extra.rate : "",
+   xChangeOnly: !!(extra && extra.xChangeOnly)
+  };
+  d.list.push(row);
+ };
+ // 既に list 形式なら整えるだけ
+ if(Array.isArray(d.list) && d.list.length){
+  d.list = d.list.map(it=>{
+   if(!it || typeof it !== "object") return { source:"スキル", target:"自身", count:"1", rateOn:false, rate:"", xChangeOnly:false };
+   return {
+    source: it.source || it.from || "スキル",
+    target: (it.target === "味方全体") ? "味方全体" : "自身",
+    count: emptyCount(it.count) ? (emptyCount(it.n) ? "1" : String(it.n)) : String(it.count),
+    rateOn: !!(it.rateOn || (it.rate !== "" && it.rate != null)),
+    rate: (it.rate != null && it.rate !== "") ? it.rate : "",
+    xChangeOnly: !!(it.xChangeOnly || it.xc)
+   };
+  });
+  return d;
  }
+ // 旧形式 → list へ移行
+ d.list = [];
+ // 旧 {target, count}
+ if(d.target === "自身" || d.target === "味方全体"){
+  pushRow("スキル", d.target, d.count, { rateOn:d.rateOn, rate:d.rate });
+ }
+ if(d.self) pushRow("スキル", "自身", d.selfCount, { rateOn:d.rateOn, rate:d.rate });
+ if(d.team) pushRow("スキル", "味方全体", d.teamCount, { rateOn:d.rateOn, rate:d.rate });
+ if(d.xcSelf) pushRow("スキル", "自身", d.xcSelfCount, { xChangeOnly:true, rateOn:d.rateOn, rate:d.rate });
+ if(d.xcTeam) pushRow("スキル", "味方全体", d.xcTeamCount, { xChangeOnly:true, rateOn:d.rateOn, rate:d.rate });
+ // xc サブオブジェクト
+ if(d.xc && typeof d.xc === "object"){
+  if(Array.isArray(d.xc.list) && d.xc.list.length){
+   d.xc.list.forEach(it=>{
+    if(!it) return;
+    pushRow(it.source||"スキル", it.target||"自身", it.count, { xChangeOnly:true, rateOn:it.rateOn, rate:it.rate });
+   });
+  }else{
+   if(d.xc.self) pushRow("スキル", "自身", d.xc.selfCount, { xChangeOnly:true });
+   if(d.xc.team) pushRow("スキル", "味方全体", d.xc.teamCount, { xChangeOnly:true });
+  }
+ }
+ if(!d.list.length) pushRow("スキル", "自身", "1", {});
+ // 旧フラグは残しても list を優先する
  return d;
 }
 
@@ -10286,35 +10309,81 @@ function buildSpecialDetail(skill, e){
   case "ファスト":
   case "チャージ":
    normalizeFastChargeData(d);
-   e.innerHTML=`
-    <div class="mini" style="margin-bottom:6px;">通常（常時）</div>
-    <label style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
-     <input type="checkbox" data-fc-self ${d.self?"checked":""} style="width:16px;height:16px;">
-     <span>自身</span>
-     <input class="input" type="number" min="1" placeholder="個数" data-fc-self-count value="${esc(d.selfCount||"")}" style="width:90px;" ${d.self?"":"disabled"}>
-    </label>
-    <label style="display:flex;align-items:center;gap:8px;">
-     <input type="checkbox" data-fc-team ${d.team?"checked":""} style="width:16px;height:16px;">
-     <span>味方全体</span>
-     <input class="input" type="number" min="1" placeholder="個数" data-fc-team-count value="${esc(d.teamCount||"")}" style="width:90px;" ${d.team?"":"disabled"}>
-    </label>
-    <label style="display:flex;align-items:center;gap:8px;margin-top:10px;">
-     <input type="checkbox" data-fc-rate-on ${d.rateOn?"checked":""} style="width:16px;height:16px;">
-     <span>発生率あり</span>
-     <input class="input" type="number" min="0" max="100" placeholder="発生率 %" data-fc-rate value="${esc(d.rate||"")}" style="width:100px;" ${d.rateOn?"":"disabled"}>
-    </label>
-    <div class="mini" style="margin:12px 0 6px;font-weight:700;color:#6b4f96;">X-Change時のみ（追加・通常と両立可）</div>
-    <label style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
-     <input type="checkbox" data-fc-xc-self ${d.xcSelf?"checked":""} style="width:16px;height:16px;">
-     <span>自身</span>
-     <input class="input" type="number" min="1" placeholder="個数" data-fc-xc-self-count value="${esc(d.xcSelfCount||"")}" style="width:90px;" ${d.xcSelf?"":"disabled"}>
-    </label>
-    <label style="display:flex;align-items:center;gap:8px;">
-     <input type="checkbox" data-fc-xc-team ${d.xcTeam?"checked":""} style="width:16px;height:16px;">
-     <span>味方全体</span>
-     <input class="input" type="number" min="1" placeholder="個数" data-fc-xc-team-count value="${esc(d.xcTeamCount||"")}" style="width:90px;" ${d.xcTeam?"":"disabled"}>
-    </label>
-   `;
+   e.innerHTML =
+    '<div class="mini" style="margin-bottom:6px;">1件ごとに発動箇所・対象・個数を設定。スキルごとに1個ずつある場合は行を追加してください。</div>' +
+    '<div data-fc-list></div>' +
+    '<button type="button" class="btn-sm" data-fc-add style="margin-top:6px;">＋ ' + skill + 'を追加</button>';
+   {
+    const listBox = e.querySelector("[data-fc-list]");
+    const srcOpts = (typeof RANK2_SOURCES !== "undefined" ? RANK2_SOURCES : ["スキル","スキル1","スキル2","スキル3","スキル4","スペルカード1","スペルカード2","LASTWORD"])
+     .filter(x => x !== "スキル4" || (typeof charSkillSlotCount==="function" && charSkillSlotCount()===4));
+    const renderFc = ()=>{
+     if(!Array.isArray(d.list) || !d.list.length) d.list = [{ source:"スキル", target:"自身", count:"1", rateOn:false, rate:"", xChangeOnly:false }];
+     listBox.innerHTML = d.list.map((it, idx)=>{
+      const src = it.source || "スキル";
+      const srcList = srcOpts.includes(src) ? srcOpts : [...srcOpts, src];
+      return `<div class="char-extra-entry" data-fc-idx="${idx}" style="margin:6px 0;padding:8px;border:1px solid rgba(160,130,70,.25);border-radius:8px;background:#fff;">
+       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+        <div class="mini" style="font-weight:700;">${esc(skill)} #${idx+1}</div>
+        <button type="button" class="btn-sm" data-fc-del="${idx}">削除</button>
+       </div>
+       <div class="mini" style="margin-top:6px;">発動箇所</div>
+       <select class="select" data-fc-field="source" data-fc-i="${idx}">
+        ${srcList.map(x=>`<option value="${esc(x)}" ${x===src?"selected":""}>${esc(x)}</option>`).join("")}
+       </select>
+       <div class="mini" style="margin-top:6px;">対象</div>
+       <select class="select" data-fc-field="target" data-fc-i="${idx}">
+        <option value="自身" ${it.target!=="味方全体"?"selected":""}>自身</option>
+        <option value="味方全体" ${it.target==="味方全体"?"selected":""}>味方全体</option>
+       </select>
+       <div class="mini" style="margin-top:6px;">個数</div>
+       <input class="input" type="number" min="1" placeholder="個数" data-fc-field="count" data-fc-i="${idx}" value="${esc(it.count||"1")}">
+       <label style="display:flex;align-items:center;gap:8px;margin-top:8px;">
+        <input type="checkbox" data-fc-field="rateOn" data-fc-i="${idx}" ${it.rateOn?"checked":""} style="width:16px;height:16px;">
+        <span>発生率あり</span>
+        <input class="input" type="number" min="0" max="100" placeholder="発生率 %" data-fc-field="rate" data-fc-i="${idx}" value="${esc(it.rate||"")}" style="width:100px;" ${it.rateOn?"":"disabled"}>
+       </label>
+       <label style="display:flex;align-items:center;gap:8px;margin-top:6px;">
+        <input type="checkbox" data-fc-field="xChangeOnly" data-fc-i="${idx}" ${it.xChangeOnly?"checked":""} style="width:16px;height:16px;">
+        <span>X-Change時のみ</span>
+       </label>
+      </div>`;
+     }).join("");
+     listBox.querySelectorAll("[data-fc-field]").forEach(el=>{
+      const handler = ()=>{
+       const i = Number(el.getAttribute("data-fc-i"));
+       if(!d.list[i]) return;
+       const field = el.getAttribute("data-fc-field");
+       if(field === "rateOn" || field === "xChangeOnly"){
+        d.list[i][field] = !!el.checked;
+        if(field === "rateOn"){
+         const rateEl = listBox.querySelector('[data-fc-field="rate"][data-fc-i="'+i+'"]');
+         if(rateEl) rateEl.disabled = !el.checked;
+        }
+       }else{
+        d.list[i][field] = el.value;
+       }
+      };
+      el.addEventListener(el.type === "checkbox" || el.tagName === "SELECT" ? "change" : "input", handler);
+     });
+     listBox.querySelectorAll("[data-fc-del]").forEach(btn=>{
+      btn.addEventListener("click", (ev)=>{
+       ev.preventDefault();
+       const i = Number(btn.getAttribute("data-fc-del"));
+       d.list.splice(i, 1);
+       if(!d.list.length) d.list.push({ source:"スキル", target:"自身", count:"1", rateOn:false, rate:"", xChangeOnly:false });
+       renderFc();
+      });
+     });
+    };
+    renderFc();
+    e.querySelector("[data-fc-add]")?.addEventListener("click", (ev)=>{
+     ev.preventDefault();
+     if(!Array.isArray(d.list)) d.list = [];
+     d.list.push({ source:"スキル", target:"自身", count:"1", rateOn:false, rate:"", xChangeOnly:false });
+     renderFc();
+    });
+   }
    break;
   case "禁止解除":
    const legacyBan = hasLegacyBanRelease(d);
@@ -17251,12 +17320,10 @@ function isSpecialSkillDetailBlank(name, d){
  }
  if(n === "ファスト" || n === "チャージ"){
   try{ if(typeof normalizeFastChargeData==="function") normalizeFastChargeData(d); }catch(e){}
-  const hasSide = !!(d.self || d.team || d.target === "自身" || d.target === "味方全体");
-  const hasCount = (d.selfCount != null && d.selfCount !== "") || (d.teamCount != null && d.teamCount !== "") || (d.count != null && d.count !== "");
-  // 正規化で self=1 が付く場合は「記入あり」扱い
-  if(hasSide && hasCount) return false;
-  if(hasSide) return false;
-  return true;
+  const list = Array.isArray(d.list) ? d.list : [];
+  if(!list.length) return true;
+  // 1件でも対象・個数があれば記入済み
+  return !list.some(it=>it && (it.target || it.count));
  }
  if(n === "全体耐性ダウン"){
   return (d.stage == null || d.stage === "") && (d.rank == null || d.rank === "");
