@@ -3996,10 +3996,10 @@ const STAT_TARGETS=["速力","陽攻","陰攻","陽防","陰防","命中","回�
 const BULLET_KINDS=["陽気","陰気"];
 const STAT_TYPES_SHORT=["速力","陽攻","陰攻","陽防","陰防"];
 const RANK2_STATS=["陽攻","陰攻","陽防","陰防","速力","命中","回避","注目","CRI攻撃","CRI命中","CRI回避","CRI防御"];
-const RANK2_SOURCES=["スキル","スキル1","スキル2","スキル3","スペルカード1","スペルカード1・効果前","スペルカード1・効果後","スペルカード2","スペルカード2・効果前","スペルカード2・効果後","LASTWORD","LASTWORD・効果前","LASTWORD・効果後"];
+const RANK2_SOURCES=["スキル","スキル1","スキル2","スキル3","スキル4","スペルカード1","スペルカード1・効果前","スペルカード1・効果後","スペルカード2","スペルカード2・効果前","スペルカード2・効果後","LASTWORD","LASTWORD・効果前","LASTWORD・効果後"];
 /** 発動箇所ラベル ↔ activationLocation キー */
 const SOURCE_TO_ACT_LOC = {
-  "スキル1":"skill1","スキル2":"skill2","スキル3":"skill3",
+  "スキル1":"skill1","スキル2":"skill2","スキル3":"skill3","スキル4":"skill4",
   "スペルカード1・効果前":"spell1:pre","スペルカード1・効果後":"spell1:post",
   "スペルカード2・効果前":"spell2:pre","スペルカード2・効果後":"spell2:post",
   "LASTWORD・効果前":"lastWord:pre","LASTWORD・効果後":"lastWord:post"
@@ -4012,7 +4012,7 @@ function sourceMatchesActivationLocation(source, actLoc){
   if(SOURCE_TO_ACT_LOC[s] === loc) return true;
   // 旧データ互換: 「スペルカード1」は効果前・効果後のどちらにも出さない（曖昧なため）
   // skill1 などスキル枠のみ後方互換
-  if(/^skill[123]$/.test(loc) && s === ("スキル"+loc.slice(-1))) return true;
+  if(/^skill[1-4]$/.test(loc) && s === ("スキル"+loc.slice(-1))) return true;
   return false;
 }
 function getActivationLocations(item){
@@ -5128,7 +5128,7 @@ function banReleaseRows(pack, attacks){
    if(effect && typeof effect === "object") rows.push({ source, index, target:effect.target || "自身", count:effect.count ?? "", turns:effect.turns ?? "", bonusPct:effect.bonusPct ?? "" });
   });
  };
- (Array.isArray(pack?.skills) ? pack.skills : []).slice(0,3).forEach((skill, i)=>add("スキル"+(i+1), skill?.effects));
+ (Array.isArray(pack?.skills) ? pack.skills : []).slice(0,4).forEach((skill, i)=>add("スキル"+(i+1), skill?.effects));
  const all = attacks || pack?.attacks || {};
  [["spell1","スペルカード1"],["spell2","スペルカード2"],["lastWord","LASTWORD"]].forEach(([key,label])=>{
   add(label+"・効果前", all[key]?.preEffects);
@@ -9391,7 +9391,7 @@ function formatSpecialSkillsHtml(ss, opts){
   const matches = sources=>options.activationLocation
    ? sources.some(source=>sourceMatchesActivationLocation(source, options.activationLocation))
    : !sources.some(source=>SPECIAL_SPELL_LOC_RE.test(SOURCE_TO_ACT_LOC[source] || "")
-     || (options.excludeSkillSlots && /^スキル[123]$/.test(source)));
+     || (options.excludeSkillSlots && /^スキル[1-4]$/.test(source)));
   const filteredOptions = { ...options, emptyText:"" };
   return [false,true].map(asXc=>formatSpecialSkillsContent(projectSpecialSkills(src, matches, asXc), filteredOptions)).join("")
    || options.emptyText || "";
@@ -9433,7 +9433,7 @@ function formatSpecialSkillsContent(ss, options){
      if(!item) return false;
      if((selected.r2Source||[]).length){
       let src = item.source === "ラストワード" ? "LASTWORD" : item.source;
-      if(!selected.r2Source.includes(src) && !selected.r2Source.includes(item.source) && !(/^スキル[123]$/.test(String(src||"")) && selected.r2Source.includes("スキル"))) return false;
+      if(!selected.r2Source.includes(src) && !selected.r2Source.includes(item.source) && !(/^スキル[1-4]$/.test(String(src||"")) && selected.r2Source.includes("スキル"))) return false;
      }
      if((selected.r2Stat||[]).length){
       const st = typeof pickRank2Stat === "function" ? pickRank2Stat(item) : (item.stat||"");
@@ -9689,7 +9689,8 @@ function specialSourceField(item, panel, skill, index = ""){
  const sources = specialEffectSources(item, panel, getActivationLocations(specialData[skill]));
  const current = sources.length === 1 ? sources[0] : "スキル";
  const legacyMultiple = sources.length > 1;
- const values = RANK2_SOURCES.includes(current) ? RANK2_SOURCES : [...RANK2_SOURCES, current];
+ const baseSources = RANK2_SOURCES.filter(x=>x !== "スキル4" || charSkillSlotCount() === 4 || current === "スキル4");
+ const values = baseSources.includes(current) ? baseSources : [...baseSources, current];
  return `<div class="mini">発動箇所</div>
   <select class="select" aria-label="発動箇所" data-special-source="${index}">
    ${legacyMultiple ? `<option value="" selected disabled>従来の設定：${esc(sources.join("、"))}</option>` : ""}
@@ -12486,10 +12487,10 @@ function updateSupportBarrier(prefix, phase, idx, key, value){
  const b = getSupportBag(obj, phase).barriers[idx];
  if(b) b[key] = value;
 }
-const BAN_SYNC_SOURCES = ["スキル1","スキル2","スキル3","スペルカード1・効果前","スペルカード1・効果後","スペルカード2・効果前","スペルカード2・効果後","LASTWORD・効果前","LASTWORD・効果後"];
+const BAN_SYNC_SOURCES = ["スキル1","スキル2","スキル3","スキル4","スペルカード1・効果前","スペルカード1・効果後","スペルカード2・効果前","スペルカード2・効果後","LASTWORD・効果前","LASTWORD・効果後"];
 function banEditorBag(source){
  const loc = SOURCE_TO_ACT_LOC[source];
- if(/^skill[123]$/.test(loc || "")){
+ if(/^skill[1-4]$/.test(loc || "")){
   const pack = activeCharExtraPack || beforePack;
   if(!pack) return null;
   ensureCharExtra(pack);
@@ -15726,6 +15727,7 @@ function gamerchImportIntoAttack(a, attackKey, raw){
 
 /** Lv.10 と改の列を、それぞれ転生前・転生後のスキルとして取り込む。 */
 function importWikiIntoSkills(text){
+ const maxSk = charSkillSlotCount();   // 3（PHフェスは4）
  const toHalfDigits = t=>String(t).replace(/[０-９]/g, c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0));
  const raw = String(text||"")
   .replace(/(再使用(?:ターン数?|T)?\s*[：:]?\s*)([０-９]+)/g,(m,prefix,n)=>prefix+toHalfDigits(n))
@@ -15809,7 +15811,7 @@ function importWikiIntoSkills(text){
   }
   return {name,cooldown:cd,text:unparsed.join("\n"),effects:bag};
  };
- const hasKai=skills.slice(0,3).some(item=>item.kaiPresent);
+ const hasKai=skills.slice(0,maxSk).some(item=>item.kaiPresent);
  if(hasKai){
   const newRebirth = !rebirthEnabled;
   const selectedSide=rebirthEnabled ? editVariant : "before";
@@ -15824,7 +15826,7 @@ function importWikiIntoSkills(text){
   ensureCharExtra(beforePack); ensureCharExtra(afterPack);
   beforePack.skills=JSON.parse(JSON.stringify(beforePack.skills));
   afterPack.skills=JSON.parse(JSON.stringify(afterPack.skills));
-  skills.slice(0,3).forEach((item,i)=>{
+  skills.slice(0,maxSk).forEach((item,i)=>{
    if(item.levelPresent || item.preEffects.length) beforePack.skills[i]=makeSkill(item,"level");
    if(item.kaiPresent) afterPack.skills[i]=makeSkill(item,"kai");
    else if(newRebirth && (item.levelPresent || item.preEffects.length)) afterPack.skills[i]=JSON.parse(JSON.stringify(beforePack.skills[i]));
@@ -15834,14 +15836,14 @@ function importWikiIntoSkills(text){
  }else{
   const editingPack=activeCharExtraPack || beforePack;
   ensureCharExtra(editingPack);
-  const out=[createEmptySkill(),createEmptySkill(),createEmptySkill()];
-  skills.slice(0,3).forEach((item,i)=>{out[i]=makeSkill(item,"level");});
+  const out=Array.from({length:maxSk},()=>createEmptySkill());
+  skills.slice(0,maxSk).forEach((item,i)=>{out[i]=makeSkill(item,"level");});
   editingPack.skills=out;
   syncBanReleaseEditor();
   fillBgmSkillsTraitsForm(editingPack);
  }
  try{ const p=document.getElementById("wikiSkillsPaste"); if(p) p.value=""; }catch(e){}
- return {ok:true,count:Math.min(3,skills.length),totalFound:skills.length,rebirthImported:hasKai};
+ return {ok:true,count:Math.min(maxSk,skills.length),maxSkills:maxSk,totalFound:skills.length,rebirthImported:hasKai};
 }
 
 
@@ -17054,7 +17056,7 @@ function analyzeSearchMatchSides(c){
     if(!list.length) return;
     let ok = true;
     if(selected.r2Source.length){
-     const srcs = list.map(x => (x.source === "ラストワード" ? "LASTWORD" : x.source)).filter(Boolean).flatMap(v => /^スキル[123]$/.test(String(v)) ? [v, "スキル"] : [v]);
+     const srcs = list.map(x => (x.source === "ラストワード" ? "LASTWORD" : x.source)).filter(Boolean).flatMap(v => /^スキル[1-4]$/.test(String(v)) ? [v, "スキル"] : [v]);
      if(!matchArray(selected.r2Source, srcs, mode)) ok = false;
     }
     if(ok && selected.r2Stat.length){
@@ -17754,7 +17756,7 @@ function search(skipHistory) {
     if(!list.length) return;
     let ok = true;
     if(selected.r2Source.length){
-     const srcs = list.map(x => (x.source === "ラストワード" ? "LASTWORD" : x.source)).filter(Boolean).flatMap(v => /^スキル[123]$/.test(String(v)) ? [v, "スキル"] : [v]);
+     const srcs = list.map(x => (x.source === "ラストワード" ? "LASTWORD" : x.source)).filter(Boolean).flatMap(v => /^スキル[1-4]$/.test(String(v)) ? [v, "スキル"] : [v]);
      if(!matchArray(selected.r2Source, srcs, mode)) ok = false;
     }
     if(ok && selected.r2Stat.length){
@@ -18354,6 +18356,7 @@ function damageRows(attack){
    hard:damageBulletRatio(b,hardSummary,"hardRatio","硬質弾"),
    sharp:damageBulletRatio(b,sharpSummary,"sharpRatio","斬裂弾"),
    sure:!!flags["必中弾"], pierce:!!flags["貫通弾"], mirror:!!flags["鏡面弾"],
+   elastic:!!flags["弾性弾"], explosive:!!flags["爆破弾"], precise:!!flags["精密弾"],
    killer:!!(
     flags["特攻弾"] || b.specialTarget || b.killer
     || (typeof flags === "object" && Object.keys(flags).some(k=>/特攻/.test(k) && flags[k]))
@@ -18777,6 +18780,11 @@ function calculateSkillDamage(pack, rows, slots, context){
   }else missing.add("人数に応じた補正："+stat);
  }
  const criPts = countTypes.reduce((n,type)=>n+pct(type,"攻撃時CRI率"),0);
+ if(criPts){
+  const csrcs = [];
+  for(const type of countTypes){ const pv = pct(type,"攻撃時CRI率"); if(pv) csrcs.push(type+damageCleanNumber(pv)+"pt"); }
+  breakdownPush(csrcs.join("+") || "共鳴等", "CRI率の加算 +"+damageCleanNumber(criPts)+"pt");
+ }
  if(context.effectsSynced){
   addBonus("criChanceBonus", criPts);
  }else{
@@ -18797,9 +18805,16 @@ function calculateSkillDamage(pack, rows, slots, context){
   yin:1-pct("逆相低下","陰防")/100
  };
  // ダメージ%系は弾ループの外で1回だけ
- if(context.effectsSynced){
-  const dmgPct = (multiplier("ダメージ")-1)*100 + accumulated;
-  if(dmgPct) addBonus("damageBonus", dmgPct);
+ // 1回目（集計）でも appliedBonuses に記録し、フォームの「追加ダメージ補正」へ同期する（最終計算はフォーム値を使う）
+ {
+  const dmgPct = damageCleanNumber((multiplier("ダメージ")-1)*100 + accumulated);
+  if(dmgPct){
+   addBonus("damageBonus", dmgPct);
+   const dsrcs = [];
+   for(const type of countTypes){ const pv = pct(type,"ダメージ"); if(pv) dsrcs.push(type+damageCleanNumber(pv)+"%"); }
+   if(accumulated) dsrcs.push("蓄力"+damageCleanNumber(accumulated)+"%");
+   breakdownPush(dsrcs.length ? dsrcs.join("+") : "ダメージ補正", "追加ダメージ補正 +"+dmgPct+"%");
+  }
  }
  const configured = rows.map(b=>{
   const manualAffinity = b.bulletAffinity === "manual";
@@ -18952,8 +18967,17 @@ function calculateAttackDamage(stats, rows, settings = DAMAGE_BASIC){
   const addedDefense = b.hard / 100 * (def ?? 0) * rank(side+"DefRank",.3) * debuff * percent(o[side+"DefBonus"]) * up(polarity+"防");
   const addedSpeed = b.sharp / 100 * (speed ?? 0) * rank("speedRank",.3) * Math.pow(.875,num(o.freeze)) * percent(o.speedBonus) * up("速力");
   const adjustedAtk = (attackStat+addedDefense+addedSpeed) * probability(1-num(o.statReduction)/100);
-  const enemyModifier = (o.ignoreEnemyDefense || b.pierce) ? 1 : percent(o[defenseSide+"EnemyDefBonus"]) *
-   (o.fullBreak ? 1 : rank(defenseSide+"EnemyDefRank",.3) * Math.pow(.875,num(o[defenseSide+"EnemyAbnormal"])));
+  // 貫通：防Rank・RankⅡ・永続・大結界・敵防%補正は無視。燃焼/毒霧とフルブレイク×4は受ける。
+  const enemyAbnFactor = Math.pow(.875, num(o[defenseSide+"EnemyAbnormal"]));
+  let enemyModifier;
+  if(o.ignoreEnemyDefense){
+   enemyModifier = 1;
+  }else if(b.pierce){
+   enemyModifier = enemyAbnFactor; // 貫通でも燃焼・毒霧は有効
+  }else{
+   enemyModifier = percent(o[defenseSide+"EnemyDefBonus"]) *
+    (o.fullBreak ? 1 : rank(defenseSide+"EnemyDefRank",.3) * enemyAbnFactor);
+  }
   const enemyKey = defenseSide+"EnemyDefRank";
   const skillEnemyFactor = !o.skillScenario || b.pierce || o.ignoreEnemyDefense ? 1
    : down(defenseSide === "yin" ? "陰防" : "陽防") * (o.skillEnemyDefFactor?.[defenseSide] ?? 1)
@@ -18961,10 +18985,28 @@ function calculateAttackDamage(stats, rows, settings = DAMAGE_BASIC){
   const enemyFinal = enemyDef * enemyModifier * skillEnemyFactor;
   if(enemyFinal <= 0){ missing++; return {state:"missing",absent:["補正後の敵防御は0より大きく"]}; }
   const hitRank = o.skillScenario ? versus("hitRank","evadeRank",.2) : rank("hitRank",.2)/rank("evadeRank",.2);
+  // 必中：命中・回避ランク／バフを無視して必ず命中
   const hit = b.sure ? 1 : probability(b.accuracy/100 * hitRank * up("命中")/down("回避") * Math.pow(.8,num(o.smoke)) /
    (o.fullBreak ? 1 : Math.pow(.8,num(o.paralysis))));
   const criRank = o.skillScenario ? versus("criHitRank","criEvadeRank",.2) : rank("criHitRank",.2)/rank("criEvadeRank",.2);
-  const critical = b.forceCritical ? 1 : probability((b.critical+num(o.criBaseBonus))/100 * criRank * up("CRI命中")/down("CRI回避") + num(o.criChanceBonus)/100);
+  // 弾性・爆破・精密：敵の攻/防/速ランクに応じてCRI率を加算（CRI命中・CRI回避の影響なし）
+  // 合算がマイナスのときは上昇しない（下げもしない）
+  const baseCriPct = num(b.critical);
+  const enemyAtkStages = num(o.yangEnemyAtkRank) + num(o.yinEnemyAtkRank)
+   + num(o.yangEnemyAtkRank2) + num(o.yinEnemyAtkRank2);
+  const enemyDefStages = num(o.yangEnemyDefRank) + num(o.yinEnemyDefRank)
+   + num(o.yangEnemyDefRank2) + num(o.yinEnemyDefRank2);
+  const enemySpdStages = num(o.enemySpeedRank) + num(o.enemySpeedRank2);
+  const posStages = v => Math.max(0, v);
+  let specialCriPts = 0;
+  if(b.elastic) specialCriPts += posStages(enemyAtkStages) * (100 - baseCriPct) / 20;
+  if(b.explosive) specialCriPts += posStages(enemyDefStages) * (100 - baseCriPct) / 20;
+  if(b.precise) specialCriPts += posStages(enemySpdStages) * (100 - baseCriPct) / 10;
+  const critical = b.forceCritical ? 1 : probability(
+   (baseCriPct + num(o.criBaseBonus))/100 * criRank * up("CRI命中")/down("CRI回避")
+   + num(o.criChanceBonus)/100
+   + specialCriPts/100
+  );
   const criDamageRank = o.skillScenario ? versus("criAtkRank","criDefRank",.3) :
    damageRank(rankValue("criAtkRank")-rankValue("criDefRank"),.3) * damageRank(rankValue("criAtkRank2")-rankValue("criDefRank2"),.3);
   const criticalMultiplier = (1 + criDamageRank) * percent(o.criDamageBonus) * num(o.skillCriMultiplier,1) * up("CRI攻撃") * percent(o.fieldDown?.["CRI防御"]);
@@ -19033,6 +19075,7 @@ const DAMAGE_STAT_FIELDS = [
 const DAMAGE_RANK_FIELDS = [
  ["yangAtkRank","自機 陽攻"],["yinAtkRank","自機 陰攻"],["yangDefRank","自機 陽防"],["yinDefRank","自機 陰防"],
  ["speedRank","自機 速力"],["yangEnemyDefRank","敵 陽防"],["yinEnemyDefRank","敵 陰防"],
+ ["yangEnemyAtkRank","敵 陽攻"],["yinEnemyAtkRank","敵 陰攻"],["enemySpeedRank","敵 速力"],
  ["hitRank","自機 命中"],["evadeRank","敵 回避"],["criHitRank","自機 CRI命中"],["criEvadeRank","敵 CRI回避"],
  ["criAtkRank","自機 CRI攻撃"],["criDefRank","敵 CRI防御"]
 ];
@@ -19300,7 +19343,7 @@ function renderAllySkillPickerHtml(excludeCharId){
  return `
   <details class="damage-ally-skills">
    <summary>他キャラクターのスキルを使用</summary>
-   <p class="mini">先に特殊スキルを選ぶと、それを持つキャラが一覧表示されます。複数選択可。選んだ特殊スキル（共鳴・響奏など）と、選んだキャラのスキル1〜3のバフ／デバフを火力計算に加えます。</p>
+   <p class="mini">先に特殊スキルを選ぶと、それを持つキャラが一覧表示されます。複数選択可。選んだ特殊スキル（共鳴・響奏など）と、選んだキャラのスキル1〜4のバフ／デバフを火力計算に加えます。</p>
    <div class="mini" style="font-weight:700;margin:6px 0 4px;">特殊スキルで絞り込み</div>
    <div data-ally-ss-list style="display:flex;flex-wrap:wrap;gap:4px;max-height:120px;overflow:auto;padding:4px 0;">${specialOpts}</div>
    <div class="mini" style="font-weight:700;margin:10px 0 4px;">対象キャラクター</div>
@@ -19312,9 +19355,13 @@ function renderAllySkillPickerHtml(excludeCharId){
 function buildDamageSkillDetailBody(pack, skillIndex, skillObj){
  const sk = skillObj || pack?.skills?.[skillIndex];
  const bodyParts = [];
+ let hasWiki = false;
  try{
   const lines = typeof skillWikiLines === "function" ? skillWikiLines(sk) : [];
-  if(lines && lines.length) bodyParts.push(...lines.map(x=>`<div class="mini">・${esc(x)}</div>`));
+  if(lines && lines.length){
+   hasWiki = true;
+   bodyParts.push(...lines.map(x=>`<div class="mini">・${esc(x)}</div>`));
+  }
  }catch(e){}
  try{
   let specialHtml = "";
@@ -19338,27 +19385,29 @@ function buildDamageSkillDetailBody(pack, skillIndex, skillObj){
    }
   }
  }catch(e){}
- // effects bag からも簡易表示
- try{
-  const ranks = sk?.effects?.ranks || [];
-  ranks.forEach(row=>{
-   if(!row) return;
-   const st = row.stat || "";
-   const stages = row.stages ?? row.stage ?? "";
-   const dir = row.dir || "アップ";
-   const tgt = row.target || "自身";
-   if(st) bodyParts.push(`<div class="mini">・${esc(tgt)}の${esc(st)}を${esc(String(stages))}段階${esc(dir)}</div>`);
-  });
-  (sk?.effects?.barrierAbnormals||[]).forEach(row=>{
-   if(!row || !row.name) return;
-   bodyParts.push(`<div class="mini">・${esc(row.target||"相手")}に結界異常「${esc(row.name)}」を${esc(String(row.stacks||1))}枚</div>`);
-  });
- }catch(e){}
- // 重複除去
+ // wiki行がある場合は effects 袋からの重複行は出さない
+ if(!hasWiki){
+  try{
+   const ranks = sk?.effects?.ranks || [];
+   ranks.forEach(row=>{
+    if(!row) return;
+    const st = row.stat || "";
+    const stages = row.stages ?? row.stage ?? "";
+    const dir = row.dir || "アップ";
+    const tgt = row.target || "自身";
+    if(st) bodyParts.push(`<div class="mini">・${esc(tgt)}の${esc(st)}を${esc(String(stages))}段階${esc(dir)}</div>`);
+   });
+   (sk?.effects?.barrierAbnormals||[]).forEach(row=>{
+    if(!row || !row.name) return;
+    bodyParts.push(`<div class="mini">・${esc(row.target||"相手")}に結界異常「${esc(row.name)}」を${esc(String(row.stacks||1))}枚</div>`);
+   });
+  }catch(e){}
+ }
+ // 重複除去（ターン数などの括弧差は同一扱い）
  const seen = new Set();
  const uniq = [];
  bodyParts.forEach(h=>{
-  const key = h.replace(/<[^>]+>/g,"");
+  const key = h.replace(/<[^>]+>/g,"").replace(/（[^）]*）/g,"").replace(/\([^)]*\)/g,"").replace(/\s+/g,"");
   if(seen.has(key)) return;
   seen.add(key);
   uniq.push(h);
@@ -19384,7 +19433,7 @@ function rebuildAllyCharList(form, excludeCharId){
  box.innerHTML = list.map((entry, idx)=>{
   const key = String(entry.id)+"|"+entry.side;
   const charChecked = prevCharChecked.has(key) ? "checked" : "";
-  const skills = [0,1,2].map(i=>{
+  const skills = Array.from({length:skillListCount(entry.pack)},(_,i)=>i).map(i=>{
    const sk = entry.pack.skills?.[i];
    if(!sk || !(sk.name || (sk.effects && Object.values(sk.effects).some(a=>Array.isArray(a)&&a.length)))) return "";
    const skKey = key+"|"+i;
@@ -19502,7 +19551,7 @@ function openDamageCalculator(charId, attackKey, side){
   <form>
    <fieldset>
     <legend>使用するスキル</legend>
-        <div class="damage-skill-list">${[0,1,2].map(i=>{
+        <div class="damage-skill-list">${Array.from({length:skillListCount(pack)},(_,i)=>i).map(i=>{
      const sk = pack.skills?.[i];
      const name = sk?.name ? "："+esc(sk.name) : "";
      const body = (typeof buildDamageSkillDetailBody==="function") ? buildDamageSkillDetailBody(pack, i, sk) : `<div class="mini" style="color:#888;">効果データなし</div>`;
@@ -19591,7 +19640,12 @@ function openDamageCalculator(charId, attackKey, side){
       <label class="damage-check"><input type="checkbox" name="sure" ${b.sure?"checked":""}>必中</label>
       <label class="damage-check"><input type="checkbox" name="pierce" ${b.pierce?"checked":""}>貫通</label>
       <label class="damage-check"><input type="checkbox" name="mirror" ${b.mirror?"checked":""}>鏡面</label>
+      <label class="damage-check"><input type="checkbox" name="elastic" ${b.elastic?"checked":""}>弾性</label>
+      <label class="damage-check"><input type="checkbox" name="explosive" ${b.explosive?"checked":""}>爆破</label>
+      <label class="damage-check"><input type="checkbox" name="precise" ${b.precise?"checked":""}>精密</label>
       <label class="damage-check"><input type="checkbox" name="forceCritical">確定CRI（特攻が該当する等）</label>
+      <p class="mini" style="grid-column:1/-1;color:#666;">弾性：敵の攻Rank合計1段につき CRI+(100%-基礎CRI)÷20　／　爆破：敵の防Rank合計で同様　／　精密：敵の速Rank1段につき ÷10。合算マイナスでもCRIは下がらない。CRI命中・回避の影響なし。</p>
+      <p class="mini" style="grid-column:1/-1;color:#666;">貫通：敵の防Rank・大結界などの防補正を無視（燃焼・毒霧とフルブレイクは有効）。必中：命中判定を無視。鏡面：攻の陰陽と逆の防御で計算。</p>
      </div>
      ${b.killer ? `<p class="mini">特攻対象：${esc(b.killerText || "未登録")}</p>` : ""}
      <p class="mini">${esc([b.attr ? b.attr+"属性" : "",b.bulletType].filter(Boolean).join("・"))}</p>
@@ -19705,8 +19759,9 @@ function openDamageCalculator(charId, attackKey, side){
   if(boostEl) context.boost = Number(boostEl.value)||0;
   if(grazeEl) context.graze = Number(grazeEl.value)||0;
   const userEditedKeys = [...form.querySelectorAll("input[name][data-user-edit='1']")].filter(el=>!el.closest(".damage-bullet")).map(el=>el.name);
-  // 1st pass: 自動分を集計（フォーム未同期）
-  const probe = calculateSkillDamage(pack,configured,slots,{...context,userEditedKeys,manual:{...values, /* rank/bonus は0扱いしない */ },stats:{...(pack.statsUnknown?{}:pack.stats),...adjustedStats},affinity:values.affinity,attack,attackKey,effectsSynced:false});
+  const allySpecialFilter = (typeof collectAllySpecialFilterFromForm==="function") ? collectAllySpecialFilterFromForm(form) : [];
+  // 1st pass: 自動分を集計（フォーム未同期）。他キャラのスキル・特殊スキルもここで集計しないと、フォームに同期されず最終計算に入らない
+  const probe = calculateSkillDamage(pack,configured,slots,{...context,userEditedKeys,manual:{...values, /* rank/bonus は0扱いしない */ },stats:{...(pack.statsUnknown?{}:pack.stats),...adjustedStats},affinity:values.affinity,attack,attackKey,effectsSynced:false,abilities:pack.abilities,allySkills,allySpecialFilter});
   const forceSync = form.dataset.forceEffectSync === "1";
   form.dataset.forceEffectSync = "";
   syncDamageFormFields(form, probe, {force: forceSync, baseStats: pack.statsUnknown?{}:(pack.stats||{})});
@@ -19754,7 +19809,7 @@ function openDamageCalculator(charId, attackKey, side){
        formNamedElements(form,k).forEach(el=>{ el.value = 0; });
      });
    }catch(e){}
-  const allySpecialFilter = (typeof collectAllySpecialFilterFromForm==="function") ? collectAllySpecialFilterFromForm(form) : [];
+  // （allySpecialFilter は1回目の計算の前で取得済み）
   const result = calculateSkillDamage(pack,configured,slots,{...context,userEditedKeys,manual:values,stats:syncedStats,affinity:values.affinity,attack,attackKey,effectsSynced:true,abilities:pack.abilities,allySkills,allySpecialFilter});
 
   preNote.textContent = result.hasPre ? "スペカ前効果：自動計算の対象" : "";
@@ -22646,6 +22701,19 @@ function initTheme(){
 
 /* ===== 管理者WIP: BGM / スキル / 特性 ===== */
 let activeCharExtraPack = null;
+/** スキル枠の数。スキル4（X-Change用）は、レアリティが「PHフェス」のキャラだけ使える */
+function charSkillSlotCount(rarity){
+ let r = rarity;
+ if(r == null){ try{ r = (document.getElementById("aRarity") || {}).value || ""; }catch(e){ r = ""; } }
+ return /^PH/.test(String(r || "")) ? 4 : 3;
+}
+function skillHeadingLabel(i){ return "スキル" + (i+1) + (i >= 3 ? "（X-Change用）" : ""); }
+/** 火力計算などで一覧に出すスキル数（スキル4は入力があるときだけ） */
+function skillListCount(pack){
+ const sk4 = pack && Array.isArray(pack.skills) ? pack.skills[3] : null;
+ const has4 = !!(sk4 && (sk4.name || (sk4.effects && Object.values(sk4.effects).some(a=>Array.isArray(a)&&a.length))));
+ return has4 ? 4 : 3;
+}
 function createEmptySkill(){
  return { name:"", cooldown:"", text:"", effects: createEmptyEffectBag() };
 }
@@ -22684,7 +22752,7 @@ function ensureCharExtra(pack){
  pack.bgm.original = originals.find(v=>v.trim()) || "";
  if(!Array.isArray(pack.bgm.links)) pack.bgm.links = [];
  if(!Array.isArray(pack.skills)) pack.skills = [createEmptySkill(), createEmptySkill(), createEmptySkill()];
- while(pack.skills.length < 3) pack.skills.push(createEmptySkill());
+ while(pack.skills.length < charSkillSlotCount()) pack.skills.push(createEmptySkill());
  pack.skills.forEach(sk=>{
   if(!sk.effects) sk.effects = createEmptyEffectBag();
   else sk.effects = ensureEffectBagShape(sk.effects);
@@ -22808,14 +22876,14 @@ function fillBgmSkillsTraitsForm(pack){
  const skBox = document.getElementById("charSkillsEditor");
  if(skBox){
   const openSkills = new Set([...skBox.querySelectorAll("details[data-skill-entry]")].filter(el=>el.open).map(el=>Number(el.dataset.skillEntry)));
-  skBox.innerHTML = pack.skills.map((sk, i)=>{
+  skBox.innerHTML = pack.skills.slice(0, charSkillSlotCount()).map((sk, i)=>{
    const prefix = `skill-${i}`;
    const effectHtml = (typeof renderSupportEffectBlock === "function")
     ? renderSupportEffectBlock(prefix, "pre", `スキル${i+1} 効果`, "#5c4a7a")
     : "";
    return `
    <details class="char-extra-entry" data-skill-entry="${i}" ${openSkills.has(i)?"open":""}>
-    <summary><span data-skill-heading="${i}">スキル${i+1}${sk.name ? "："+esc(skillDisplayName(sk.name,editVariant,rebirthEnabled)) : ""}</span></summary>
+    <summary><span data-skill-heading="${i}">${skillHeadingLabel(i)}${sk.name ? "："+esc(skillDisplayName(sk.name,editVariant,rebirthEnabled)) : ""}</span></summary>
     <div class="char-extra-entry-body">
     <div class="row" style="gap:8px;margin-bottom:6px;flex-wrap:wrap;">
      <input class="input" data-skill-name="${i}" placeholder="スキル名" value="${esc(sk.name||"")}" style="flex:1;min-width:140px">
@@ -22828,7 +22896,7 @@ function fillBgmSkillsTraitsForm(pack){
    </details>`;
   }).join("");
   skBox.querySelectorAll("[data-skill-name]").forEach(inp=>{
-   inp.oninput = ()=>{ const i=Number(inp.getAttribute("data-skill-name")); pack.skills[i].name = inp.value; const heading=skBox.querySelector(`[data-skill-heading="${i}"]`); if(heading) heading.textContent = `スキル${i+1}${inp.value ? "："+skillDisplayName(inp.value,editVariant,rebirthEnabled) : ""}`; };
+   inp.oninput = ()=>{ const i=Number(inp.getAttribute("data-skill-name")); pack.skills[i].name = inp.value; const heading=skBox.querySelector(`[data-skill-heading="${i}"]`); if(heading) heading.textContent = `${skillHeadingLabel(i)}${inp.value ? "："+skillDisplayName(inp.value,editVariant,rebirthEnabled) : ""}`; };
   });
   skBox.querySelectorAll("[data-skill-cd]").forEach(inp=>{
    inp.oninput = ()=>{ const i=Number(inp.getAttribute("data-skill-cd")); pack.skills[i].cooldown = inp.value; };
@@ -23257,6 +23325,16 @@ function importWikiIntoTraits(text){
 }
 
 function bindBgmSkillsTraitsForm(){
+ // レアリティを変えたら、スキル4（PHフェスのみ）の表示を切り替える
+ try{
+  const rar = document.getElementById("aRarity");
+  if(rar && !rar.dataset.skill4Bound){
+   rar.dataset.skill4Bound = "1";
+   rar.addEventListener("change", ()=>{
+    try{ const pk = activeCharExtraPack || beforePack; if(pk) fillBgmSkillsTraitsForm(pk); }catch(e){}
+   });
+  }
+ }catch(e){}
 
  try{
   const skBtn = document.getElementById("wikiSkillsImportBtn");
@@ -23267,7 +23345,7 @@ function bindBgmSkillsTraitsForm(){
     const st = document.getElementById("wikiSkillsImportStatus");
     const r = importWikiIntoSkills(ta ? ta.value : "");
     if(r && r.ok){
-     if(st) st.textContent = "取込完了: スキル"+r.count+"件（検出"+r.totalFound+"）"+(r.rebirthImported ? "／転生前・転生後" : "");
+     if(st) st.textContent = "取込完了: スキル"+r.count+"件（検出"+r.totalFound+"）"+(r.rebirthImported ? "／転生前・転生後" : "")+(r.totalFound > r.count ? "／"+(r.count+1)+"件目以降は取り込めません（スキル4はレアリティPHフェスのみ）" : "");
      alert("スキルを取り込みました（"+r.count+"件）"+(r.rebirthImported ? "\nLv.10と改をそれぞれ転生前・転生後に反映しました。" : ""));
     }
    };
@@ -23389,7 +23467,7 @@ function formatBgmSkillsTraitsHtml(pack, opts){
  }
  if(section==="all" || section==="skillsTraits"){
   const skills = pack.skills || [];
-  const slotHtmls = [1,2,3].map(n => (opts && opts.specialSkills && typeof formatSpecialSkillsHtml === "function")
+  const slotHtmls = [1,2,3,4].map(n => (opts && opts.specialSkills && typeof formatSpecialSkillsHtml === "function")
    ? formatLocatedSpecialSkillsHtml(opts.specialSkills, "skill"+n) : "");
   if(skills.some((s,i)=>s && (s.name || s.cooldown || s.text || slotHtmls[i] || (s.effects && Object.values(s.effects).some(a=>Array.isArray(a)&&a.length))))){
    h += `<div class="box" style="background:#f9f9f9"><div class="title">スキル</div>`;
