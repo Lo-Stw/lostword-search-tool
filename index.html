@@ -8859,23 +8859,45 @@ function formatSpecialSkillBaseText(name, d, options = {}){
    : (d.upStat ? [d.upStat] : []);
   const ratio = (d.ratio != null && d.ratio !== "") ? String(d.ratio)
    : ((d.upRatio != null && d.upRatio !== "") ? String(d.upRatio) : "n");
+  const mainT = (d.turns !== "" && d.turns != null) ? String(d.turns) : "";
+  const turnSuf = (own)=>{
+   const t = (own !== "" && own != null) ? String(own) : mainT;
+   return t ? ("("+t+"T)") : "";
+  };
   if(stats.length){
-   lines.push("味方全体の" + stats.join("、") + "を" + ratio + "%アップ");
+   lines.push("味方全体の" + stats.join("、") + "を" + ratio + "%アップ" + turnSuf(d.turns));
   } else if(ratio !== "n" || d.enabled){
-   lines.push("味方全体の各ステを" + ratio + "%アップ");
+   lines.push("味方全体の各ステを" + ratio + "%アップ" + turnSuf(d.turns));
   }
-  const restricts = Array.isArray(d.restrictions)
-   ? d.restrictions.map(x=>String(x||"").trim()).filter(Boolean)
-   : [];
-  if(!restricts.length && d.effect) restricts.push(String(d.effect).trim());
-  if(!restricts.length && d.value) restricts.push(String(d.value).trim());
-  restricts.forEach(r=>{
-   const t = String(r||"").trim();
-   if(!t) return;
-   lines.push(/^ロスト効果[：:]/.test(t) ? t : ("ロスト効果：" + t));
-  });
+  const losts = Array.isArray(d.lostEffects) ? d.lostEffects : [];
+  if(losts.length){
+   losts.forEach(it=>{
+    if(!it) return;
+    let body = "";
+    if(it.type === "結界使用禁止"){
+     const n = (it.count !== "" && it.count != null) ? String(it.count) : "n";
+     body = "結界を"+n+"枚使用禁止（グレイズ・ブレイク・結界異常不可）";
+    }else if(it.type === "霊力最大値減少"){
+     const n = (it.value !== "" && it.value != null) ? String(it.value) : "n";
+     body = "霊力の最大値を"+n+"減少";
+    }else{
+     body = String(it.text || it.note || "").trim();
+    }
+    if(!body) return;
+    lines.push("ロスト効果：" + body + turnSuf(it.turns));
+   });
+  }else{
+   const restricts = Array.isArray(d.restrictions)
+    ? d.restrictions.map(x=>String(x||"").trim()).filter(Boolean) : [];
+   if(!restricts.length && d.effect) restricts.push(String(d.effect).trim());
+   restricts.forEach(r=>{
+    const t = String(r||"").trim();
+    if(!t) return;
+    lines.push(/^ロスト効果[：:]/.test(t) ? t : ("ロスト効果：" + t));
+   });
+  }
   if(d.breakEffect && String(d.breakEffect).trim()){
-   lines.push("【破界効果】" + String(d.breakEffect).trim());
+   lines.push("【破界効果】" + String(d.breakEffect).trim() + turnSuf(d.breakTurns));
   }
   return lines.join("\n") || "あり";
  }
@@ -10530,22 +10552,43 @@ function buildSpecialDetail(skill, e){
   case "秘密封印":
    {
     const SEAL_STATS = ["陽攻","陰攻","陽防","陰防","速力","命中","回避","注目","CRI攻撃","CRI防御","CRI命中","CRI回避","威力"];
-    // specialData 本体を更新（参照を保つ）
     if(!specialData["秘密封印"]) specialData["秘密封印"] = d;
     specialData["秘密封印"].enabled = true;
     const seal = specialData["秘密封印"];
     if(!Array.isArray(seal.stats)) seal.stats = seal.upStat ? [seal.upStat] : (Array.isArray(d.stats) ? d.stats.slice() : []);
-    if(!Array.isArray(seal.restrictions)){
-     seal.restrictions = ["","",""];
-     if(seal.effect) seal.restrictions[0] = seal.effect;
-     if(seal.value) seal.restrictions[1] = String(seal.value);
+    // 旧 restrictions（自由文）→ lostEffects へ移行
+    if(!Array.isArray(seal.lostEffects)){
+     seal.lostEffects = [];
+     const oldR = Array.isArray(seal.restrictions) ? seal.restrictions : [];
+     oldR.forEach(t=>{
+      const s = String(t||"").trim();
+      if(!s) return;
+      if(/結界/.test(s) && /禁止|減少|最大/.test(s)){
+       const m = s.match(/(\d+(?:\.\d+)?)\s*枚/);
+       seal.lostEffects.push({ type:"結界使用禁止", count: m ? m[1] : "", turns:"", note:s });
+      }else if(/霊力/.test(s) && /減少|最大/.test(s)){
+       const m = s.match(/(\d+(?:\.\d+)?)/);
+       seal.lostEffects.push({ type:"霊力最大値減少", value: m ? m[1] : "", turns:"", note:s });
+      }else{
+       seal.lostEffects.push({ type:"その他", text:s, turns:"" });
+      }
+     });
+     if(seal.effect && String(seal.effect).trim()){
+      seal.lostEffects.push({ type:"その他", text:String(seal.effect).trim(), turns:"" });
+     }
+     if(!seal.lostEffects.length){
+      seal.lostEffects = [
+       { type:"結界使用禁止", count:"", turns:"" },
+       { type:"霊力最大値減少", value:"", turns:"" }
+      ];
+     }
     }
-    // 空配列だけ初期3枠。中身がある場合はそのまま
-    if(seal.restrictions.length === 0) seal.restrictions = ["","",""];
-    while(seal.restrictions.length < 3) seal.restrictions.push("");
-    // d を seal に揃える
+    if(seal.turns == null) seal.turns = d.turns || "";
+    if(seal.breakTurns == null) seal.breakTurns = d.breakTurns || "";
     d.stats = seal.stats;
-    d.restrictions = seal.restrictions;
+    d.lostEffects = seal.lostEffects;
+    d.turns = seal.turns;
+    d.breakTurns = seal.breakTurns;
     d.ratio = (seal.ratio != null && seal.ratio !== "") ? seal.ratio : (seal.upRatio || d.ratio || "");
     d.upRatio = d.ratio;
     d.breakEffect = seal.breakEffect || d.breakEffect || "";
@@ -10554,12 +10597,17 @@ function buildSpecialDetail(skill, e){
      '<div class="mini" style="font-weight:700;">味方全体アップ（ステータス）</div>' +
      '<div class="buttons" id="sealStatBtns" style="margin-top:4px;"></div>' +
      '<div class="mini" style="margin-top:8px;">アップ倍率 %</div>' +
-     '<input class="input" type="number" placeholder="例：20" data-seal-ratio value="'+esc(ratio)+'">' +
-     '<div class="mini" style="margin-top:12px;font-weight:700;">ロスト効果（禁止・制限など・そのまま表示）</div>' +
-     '<div id="sealRestrictList"></div>' +
-     '<button type="button" class="btn-sm" data-seal-add style="margin-top:6px;">＋ 欄を追加</button>' +
+     '<input class="input" type="number" placeholder="例：200" data-seal-ratio value="'+esc(ratio)+'">' +
+     '<div class="mini" style="margin-top:8px;">持続ターン数（T）※ロスト／破界で未入力のとき共通で使う</div>' +
+     '<input class="input" type="number" min="1" placeholder="例：3" data-seal-turns value="'+esc(d.turns||"")+'">' +
+     '<div class="mini" style="margin-top:12px;font-weight:700;">ロスト効果</div>' +
+     '<div class="mini" style="color:#666;margin-bottom:4px;">ターン未入力なら上の持続ターン数を使います</div>' +
+     '<div id="sealLostList"></div>' +
+     '<button type="button" class="btn-sm" data-seal-lost-add style="margin-top:6px;">＋ ロスト効果を追加</button>' +
      '<div class="mini" style="margin-top:12px;font-weight:700;">【破界効果】</div>' +
-     '<textarea class="input" data-seal-break rows="3" style="margin-top:6px;width:100%;border-radius:10px;resize:vertical;" placeholder="破界効果の文章をそのまま貼り付け">'+esc(d.breakEffect||"")+'</textarea>';
+     '<textarea class="input" data-seal-break rows="2" style="margin-top:6px;width:100%;border-radius:10px;resize:vertical;" placeholder="破界効果の文章（任意）">'+esc(d.breakEffect||"")+'</textarea>' +
+     '<div class="mini" style="margin-top:6px;">破界効果のターン数（空欄なら持続ターン数）</div>' +
+     '<input class="input" type="number" min="1" placeholder="空欄可" data-seal-break-turns value="'+esc(d.breakTurns||"")+'">';
     const btnBox = e.querySelector("#sealStatBtns");
     const renderStats = ()=>{
      btnBox.innerHTML = "";
@@ -10581,41 +10629,83 @@ function buildSpecialDetail(skill, e){
      });
     };
     renderStats();
-    e.querySelector("[data-seal-ratio]").oninput = function(){ d.ratio = this.value; d.upRatio = this.value; if(specialData["秘密封印"]){ specialData["秘密封印"].ratio = this.value; specialData["秘密封印"].upRatio = this.value; } };
-    const rBox = e.querySelector("#sealRestrictList");
-    const renderRestrict = ()=>{
-     if(!Array.isArray(d.restrictions)) d.restrictions = ["","",""];
-     rBox.innerHTML = d.restrictions.map((txt, idx)=>`
-      <div style="display:flex;gap:6px;align-items:flex-start;margin-top:6px;">
-       <textarea class="input" data-seal-r="${idx}" rows="2" style="flex:1;border-radius:10px;resize:vertical;" placeholder="ロスト効果の内容を貼り付け">${esc(txt||"")}</textarea>
-       <button type="button" class="btn-sm" data-seal-rdel="${idx}" style="padding:4px 8px;">削除</button>
-      </div>`).join("");
-     rBox.querySelectorAll("[data-seal-r]").forEach(el=>{
-      const commit = ()=>{
-       const i = +el.getAttribute("data-seal-r");
-       if(!Array.isArray(d.restrictions)) d.restrictions = [];
-       d.restrictions[i] = el.value;
-       if(specialData["秘密封印"]) specialData["秘密封印"].restrictions = d.restrictions.slice();
+    e.querySelector("[data-seal-ratio]").oninput = function(){
+     d.ratio = this.value; d.upRatio = this.value;
+     if(specialData["秘密封印"]){ specialData["秘密封印"].ratio = this.value; specialData["秘密封印"].upRatio = this.value; }
+    };
+    e.querySelector("[data-seal-turns]").oninput = function(){
+     d.turns = this.value;
+     if(specialData["秘密封印"]) specialData["秘密封印"].turns = this.value;
+    };
+    e.querySelector("[data-seal-break]").oninput = function(){
+     d.breakEffect = this.value;
+     if(specialData["秘密封印"]) specialData["秘密封印"].breakEffect = this.value;
+    };
+    e.querySelector("[data-seal-break-turns]").oninput = function(){
+     d.breakTurns = this.value;
+     if(specialData["秘密封印"]) specialData["秘密封印"].breakTurns = this.value;
+    };
+    const lostBox = e.querySelector("#sealLostList");
+    const LOST_TYPES = ["結界使用禁止","霊力最大値減少","その他"];
+    const renderLost = ()=>{
+     if(!Array.isArray(d.lostEffects) || !d.lostEffects.length){
+      d.lostEffects = [{ type:"結界使用禁止", count:"", turns:"" },{ type:"霊力最大値減少", value:"", turns:"" }];
+     }
+     lostBox.innerHTML = d.lostEffects.map((it, idx)=>{
+      const type = it.type || "その他";
+      let body = "";
+      if(type === "結界使用禁止"){
+       body = `<div class="mini" style="margin-top:4px;">使用禁止にする結界枚数</div>
+        <input class="input" type="number" min="1" placeholder="例：2" data-lost-field="count" data-lost-i="${idx}" value="${esc(it.count||"")}">
+        <div class="mini" style="margin-top:4px;color:#666;">結界が黒く塗りつぶされ、グレイズ・ブレイク・結界異常付与ができなくなります（最後の1枚は対象外）</div>`;
+      }else if(type === "霊力最大値減少"){
+       body = `<div class="mini" style="margin-top:4px;">最大霊力の減少量</div>
+        <input class="input" type="number" min="0" step="0.01" placeholder="例：1.00" data-lost-field="value" data-lost-i="${idx}" value="${esc(it.value||"")}">
+        <div class="mini" style="margin-top:4px;color:#666;">霊力の最大値が引き下げられ、蓄力の最大出力も減少します</div>`;
+      }else{
+       body = `<div class="mini" style="margin-top:4px;">内容（自由記述）</div>
+        <input class="input" placeholder="ロスト効果の内容" data-lost-field="text" data-lost-i="${idx}" value="${esc(it.text||it.note||"")}">`;
+      }
+      return `<div class="char-extra-entry" style="margin:6px 0;padding:8px;border:1px solid rgba(160,130,70,.25);border-radius:8px;background:#fff;">
+       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+        <select class="select" data-lost-field="type" data-lost-i="${idx}" style="flex:1;">
+         ${LOST_TYPES.map(t=>`<option value="${esc(t)}" ${t===type?"selected":""}>${esc(t)}</option>`).join("")}
+        </select>
+        <button type="button" class="btn-sm" data-lost-del="${idx}">削除</button>
+       </div>
+       ${body}
+       <div class="mini" style="margin-top:6px;">この効果のターン数（空欄なら持続ターン数）</div>
+       <input class="input" type="number" min="1" placeholder="空欄可" data-lost-field="turns" data-lost-i="${idx}" value="${esc(it.turns||"")}">
+      </div>`;
+     }).join("");
+     lostBox.querySelectorAll("[data-lost-field]").forEach(el=>{
+      const go = ()=>{
+       const i = Number(el.getAttribute("data-lost-i"));
+       if(!d.lostEffects[i]) return;
+       const f = el.getAttribute("data-lost-field");
+       d.lostEffects[i][f] = el.value;
+       if(specialData["秘密封印"]) specialData["秘密封印"].lostEffects = d.lostEffects.map(x=>({...x}));
+       if(f === "type") renderLost();
       };
-      el.oninput = commit;
-      el.onchange = commit;
+      el.addEventListener(el.tagName === "SELECT" ? "change" : "input", go);
      });
-     rBox.querySelectorAll("[data-seal-rdel]").forEach(el=>{
-      el.onclick = ()=>{
-       const i = +el.getAttribute("data-seal-rdel");
-       d.restrictions.splice(i,1);
-       if(!d.restrictions.length) d.restrictions = [""];
-       renderRestrict();
+     lostBox.querySelectorAll("[data-lost-del]").forEach(btn=>{
+      btn.onclick = ()=>{
+       const i = Number(btn.getAttribute("data-lost-del"));
+       d.lostEffects.splice(i,1);
+       if(!d.lostEffects.length) d.lostEffects = [{ type:"結界使用禁止", count:"", turns:"" }];
+       if(specialData["秘密封印"]) specialData["秘密封印"].lostEffects = d.lostEffects.map(x=>({...x}));
+       renderLost();
       };
      });
     };
-    renderRestrict();
-    e.querySelector("[data-seal-add]").onclick = ()=>{
-     if(!Array.isArray(d.restrictions)) d.restrictions = [];
-     d.restrictions.push("");
-     renderRestrict();
+    renderLost();
+    e.querySelector("[data-seal-lost-add]").onclick = ()=>{
+     if(!Array.isArray(d.lostEffects)) d.lostEffects = [];
+     d.lostEffects.push({ type:"その他", text:"", turns:"" });
+     if(specialData["秘密封印"]) specialData["秘密封印"].lostEffects = d.lostEffects.map(x=>({...x}));
+     renderLost();
     };
-    e.querySelector("[data-seal-break]").oninput = function(){ d.breakEffect = this.value; if(specialData["秘密封印"]) specialData["秘密封印"].breakEffect = this.value; };
    }
    break;
   case "有利属性ダメージアップ":
@@ -17353,6 +17443,8 @@ function isSpecialSkillDetailBlank(name, d){
  if(n === "大結界" || n === "秘密封印"){
   if(d.upStat || d.downStat || d.breakEffect) return false;
   if(Array.isArray(d.stats) && d.stats.length) return false;
+  if(Array.isArray(d.lostEffects) && d.lostEffects.some(x=>x && (x.count || x.value || x.text || x.note))) return false;
+  if((d.ratio != null && d.ratio !== "") || (d.upRatio != null && d.upRatio !== "")) return false;
   if(listHasMeat(d.list, ["stat","upStat","downStat","ratio","value","effect"])) return false;
   return true;
  }
@@ -18658,12 +18750,22 @@ function calculateSkillDamage(pack, rows, slots, context){
      rankRow._source = srcName;
      rankRow({...row,target:row.target || (name.includes("デバフ") ? "相手" : "自身")},pickRank2Stat(row),pickRank2Stage(row),name.includes("デバフ")?"ダウン":"アップ",name.startsWith("永続")?"永続":"Ⅱ");
      rankRow._source = "";
-    }else if(name === "大結界"){
+    }else if(name === "大結界" || name === "秘密封印"){
+     // 大結界と秘密封印は共存不可（後勝ち）。秘密封印は味方の複数ステを%アップ。
      if(!allowField) continue;
      const sources=specialEffectSources(row,d);
      const slot=preMatches(sources) ? 3 : Math.max(-1,...slotList.filter(i=>sources.some(source=>sourceMatchesActivationLocation(source,"skill"+(i+1)))));
      if(slot>=fieldSlot){
-      field=row;
+      field = Object.assign({}, row, {
+       _fieldKind: name,
+       // 秘密封印は stats[] + ratio、大結界は upStat/downStat
+       stats: Array.isArray(d.stats) ? d.stats.slice() : (Array.isArray(row.stats) ? row.stats.slice() : (d.upStat || row.upStat ? [d.upStat || row.upStat] : [])),
+       ratio: (row.ratio != null && row.ratio !== "") ? row.ratio : (d.ratio != null && d.ratio !== "" ? d.ratio : (d.upRatio ?? row.upRatio)),
+       upStat: row.upStat || d.upStat || "",
+       upRatio: row.upRatio || d.upRatio || row.ratio || d.ratio || "",
+       downStat: row.downStat || d.downStat || "",
+       downRatio: row.downRatio || d.downRatio || ""
+      });
       fieldSlot=slot;
      }
     }else if(name === "弱点付与"){
@@ -18713,7 +18815,7 @@ function calculateSkillDamage(pack, rows, slots, context){
       if(n!==null && ["陽防","陰防"].includes(row.downStat)) keep("逆相低下",row.downStat,n);
       else if(row.downStat) missing.add(label+"の低下");
      }
-    }else if(!["ファスト","チャージ","禁止解除","持続","スキル再使用ターン数短縮","スペルゲージ遅延"].includes(name)){
+    }else if(!["ファスト","チャージ","禁止解除","持続","スキル再使用ターン数短縮","スペルゲージ遅延","秘密封印","大結界"].includes(name)){
      missing.add(label);
     }
    }
@@ -18812,16 +18914,36 @@ function calculateSkillDamage(pack, rows, slots, context){
  if(field){
   options.fieldUp = {};
   options.fieldDown = {};
-  for(const [kind, keys, label] of [
-   ["up",["陽攻","陰攻","陽防","陰防","速力","威力","命中","CRI命中","CRI攻撃"],"強化"],
-   ["down",["陽防","陰防","回避","CRI回避","CRI防御"],"弱体化"]
-  ]){
-   const stat=field[kind+"Stat"];
-   if(!stat) continue;
-   if(!keys.includes(stat)){ missing.add("大結界："+stat+"の"+label); continue; }
-   const ratio=read(field[kind+"Ratio"],"大結界："+stat+"の"+label+"率");
-   if(ratio!==null && (kind==="up" || ratio<100)) options[kind==="up"?"fieldUp":"fieldDown"][stat]=ratio;
-   else if(ratio!==null) missing.add("大結界："+stat+"の弱体化率（100%未満）");
+  const UP_KEYS = ["陽攻","陰攻","陽防","陰防","速力","威力","命中","CRI命中","CRI攻撃","CRI防御","CRI回避","回避","注目"];
+  const DOWN_KEYS = ["陽防","陰防","回避","CRI回避","CRI防御"];
+  if(field._fieldKind === "秘密封印"){
+   // 秘密封印：味方全体の選択ステを ratio% アップ（大結界と同系統の fieldUp）
+   const stats = Array.isArray(field.stats) ? field.stats.map(String).filter(Boolean) : [];
+   const ratio = read(field.ratio ?? field.upRatio, "秘密封印のアップ倍率");
+   if(!stats.length) missing.add("秘密封印：アップステータス未設定");
+   else if(ratio === null) missing.add("秘密封印：アップ倍率未設定");
+   else{
+    stats.forEach(stat=>{
+     if(!UP_KEYS.includes(stat)){ missing.add("秘密封印："+stat+"は未対応"); return; }
+     options.fieldUp[stat] = ratio;
+     breakdownPush("秘密封印", "味方全体の"+stat+" +"+damageCleanNumber(ratio)+"%");
+    });
+   }
+  }else{
+   // 大結界（従来）
+   for(const [kind, keys, label] of [
+    ["up",UP_KEYS,"強化"],
+    ["down",DOWN_KEYS,"弱体化"]
+   ]){
+    const stat=field[kind+"Stat"];
+    if(!stat) continue;
+    if(!keys.includes(stat)){ missing.add("大結界："+stat+"の"+label); continue; }
+    const ratio=read(field[kind+"Ratio"],"大結界："+stat+"の"+label+"率");
+    if(ratio!==null && (kind==="up" || ratio<100)){
+     options[kind==="up"?"fieldUp":"fieldDown"][stat]=ratio;
+     breakdownPush("大結界", (kind==="up"?"味方全体の":"相手全体の")+stat+" "+(kind==="up"?"+":"-")+damageCleanNumber(ratio)+"%");
+    }else if(ratio!==null) missing.add("大結界："+stat+"の弱体化率（100%未満）");
+   }
   }
  }
  const pct=(type,key)=>factors.get(type+":"+key) || 0;
