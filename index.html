@@ -5008,6 +5008,8 @@ function switchEditVariant(variant, skipSave){
  if(bBtn) bBtn.classList.toggle("selected", editVariant==="before");
  if(aBtn) aBtn.classList.toggle("selected", editVariant==="after");
  if(hint) hint.textContent = editVariant==="after" ? "現在：転生後の情報を編集中" : "現在：転生前の情報を編集中";
+ // 片方だけスキル未入力ならもう片方で埋めてから表示
+ try{ if(typeof fillEmptySkillsBetweenVariants === "function") fillEmptySkillsBetweenVariants(); }catch(e){}
  loadPackToForm(editVariant==="after" ? afterPack : beforePack);
  // 能力は転生前後で共通のため、切替後も共有データを維持
  try{
@@ -15946,6 +15948,42 @@ function gamerchImportIntoAttack(a, attackKey, raw){
 
 
 /** Lv.10 と改の列を、それぞれ転生前・転生後のスキルとして取り込む。 */
+/** スキルがほぼ未入力か */
+function skillIsEmpty(sk){
+ if(!sk || typeof sk !== "object") return true;
+ if(String(sk.name||"").trim()) return false;
+ if(String(sk.cooldown||"").trim()) return false;
+ if(String(sk.text||"").trim()) return false;
+ const fx = sk.effects;
+ if(!fx || typeof fx !== "object") return true;
+ return !["ranks","heals","barriers","barrierAbnormals","banReleases","spiritPowers","barrierHeals"].some(k=>Array.isArray(fx[k]) && fx[k].length);
+}
+/** 転生前・後で片方だけ空のスキルを、もう片方の内容で埋める */
+function fillEmptySkillsBetweenVariants(){
+ if(!rebirthEnabled || !beforePack || !afterPack) return false;
+ ensureCharExtra(beforePack);
+ ensureCharExtra(afterPack);
+ if(!Array.isArray(beforePack.skills)) beforePack.skills = [];
+ if(!Array.isArray(afterPack.skills)) afterPack.skills = [];
+ const n = Math.max(beforePack.skills.length, afterPack.skills.length, charSkillSlotCount());
+ let changed = false;
+ for(let i=0;i<n;i++){
+  if(!beforePack.skills[i]) beforePack.skills[i] = createEmptySkill();
+  if(!afterPack.skills[i]) afterPack.skills[i] = createEmptySkill();
+  const b = beforePack.skills[i];
+  const a = afterPack.skills[i];
+  if(skillIsEmpty(b) && !skillIsEmpty(a)){
+   beforePack.skills[i] = JSON.parse(JSON.stringify(a));
+   // 転生前の名前から末尾「改」は外す
+   beforePack.skills[i].name = String(beforePack.skills[i].name||"").replace(/\s*改\s*$/,"").trim();
+   changed = true;
+  }else if(skillIsEmpty(a) && !skillIsEmpty(b)){
+   afterPack.skills[i] = JSON.parse(JSON.stringify(b));
+   changed = true;
+  }
+ }
+ return changed;
+}
 function importWikiIntoSkills(text){
  const maxSk = charSkillSlotCount();   // 3（PHフェスは4）
  const toHalfDigits = t=>String(t).replace(/[０-９]/g, c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0));
@@ -16038,38 +16076,69 @@ function importWikiIntoSkills(text){
   return {name,cooldown:cd,text:unparsed.join("\n"),effects:bag};
  };
  const hasKai=skills.slice(0,maxSk).some(item=>item.kaiPresent);
- if(hasKai){
-  const newRebirth = !rebirthEnabled;
-  const selectedSide=rebirthEnabled ? editVariant : "before";
-  if(newRebirth){
-   setRebirthUI(true,"before");
+ const hasLevel=skills.slice(0,maxSk).some(item=>item.levelPresent);
+ // 転生の有無が文面から取れない／片方だけしかないときも、転生ONなら両側へ同じ内容を入れる
+ const needBothSides = rebirthEnabled || hasKai || hasLevel;
+ if(needBothSides && (hasKai || rebirthEnabled)){
+  const selectedSide = rebirthEnabled ? editVariant : "before";
+  if(!rebirthEnabled){
+   setRebirthUI(true, "before");
   }else{
-   const snap=snapshotFormToPack();
-   if(editVariant === "after") afterPack=snap; else beforePack=snap;
+   try{
+    const snap=snapshotFormToPack();
+    if(editVariant === "after") afterPack=snap; else beforePack=snap;
+   }catch(e){}
   }
   if(!beforePack) beforePack=emptyPack();
   if(!afterPack) afterPack=JSON.parse(JSON.stringify(beforePack));
   ensureCharExtra(beforePack); ensureCharExtra(afterPack);
-  beforePack.skills=JSON.parse(JSON.stringify(beforePack.skills));
-  afterPack.skills=JSON.parse(JSON.stringify(afterPack.skills));
+  while(beforePack.skills.length < maxSk) beforePack.skills.push(createEmptySkill());
+  while(afterPack.skills.length < maxSk) afterPack.skills.push(createEmptySkill());
   skills.slice(0,maxSk).forEach((item,i)=>{
-   if(item.levelPresent || item.preEffects.length) beforePack.skills[i]=makeSkill(item,"level");
-   if(item.kaiPresent) afterPack.skills[i]=makeSkill(item,"kai");
-   else if(newRebirth && (item.levelPresent || item.preEffects.length)) afterPack.skills[i]=JSON.parse(JSON.stringify(beforePack.skills[i]));
+   const beforeSk = makeSkill(item, "level");
+   // 改が確認できるときだけ転生後を改版、それ以外は転生前と同じ内容
+   let afterSk;
+   if(item.kaiPresent){
+    afterSk = makeSkill(item, "kai");
+   }else{
+    afterSk = JSON.parse(JSON.stringify(beforeSk));
+    // 改が無いときは名前に「改」を付けない
+    afterSk.name = String(afterSk.name||"").replace(/\s*改\s*$/,"").trim();
+   }
+   // 片側だけ効果が取れた場合の補完
+   if(skillIsEmpty(beforeSk) && !skillIsEmpty(afterSk)){
+    beforePack.skills[i] = JSON.parse(JSON.stringify(afterSk));
+    beforePack.skills[i].name = String(beforePack.skills[i].name||"").replace(/\s*改\s*$/,"").trim();
+    afterPack.skills[i] = afterSk;
+   }else if(!skillIsEmpty(beforeSk) && skillIsEmpty(afterSk)){
+    beforePack.skills[i] = beforeSk;
+    afterPack.skills[i] = JSON.parse(JSON.stringify(beforeSk));
+   }else{
+    beforePack.skills[i] = beforeSk;
+    afterPack.skills[i] = afterSk;
+   }
   });
-  switchEditVariant(selectedSide,true);
-  const paste=document.getElementById("wikiSkillsPaste"); if(paste) paste.value="";
+  // 既存で片方だけ空だったスロットも埋める
+  fillEmptySkillsBetweenVariants();
+  switchEditVariant(selectedSide, true);
  }else{
+  // 転生なし・文面にも Lv/改 なし → 編集中パックのみ
   const editingPack=activeCharExtraPack || beforePack;
   ensureCharExtra(editingPack);
   const out=Array.from({length:maxSk},()=>createEmptySkill());
   skills.slice(0,maxSk).forEach((item,i)=>{out[i]=makeSkill(item,"level");});
   editingPack.skills=out;
+  // 転生ONなのにここに来た場合の保険
+  if(rebirthEnabled){
+   if(editVariant === "after") afterPack = editingPack;
+   else beforePack = editingPack;
+   fillEmptySkillsBetweenVariants();
+  }
   syncBanReleaseEditor();
   fillBgmSkillsTraitsForm(editingPack);
  }
  try{ const p=document.getElementById("wikiSkillsPaste"); if(p) p.value=""; }catch(e){}
- return {ok:true,count:Math.min(maxSk,skills.length),maxSkills:maxSk,totalFound:skills.length,rebirthImported:hasKai};
+ return {ok:true,count:Math.min(maxSk,skills.length),maxSkills:maxSk,totalFound:skills.length,rebirthImported:hasKai||(rebirthEnabled && needBothSides)};
 }
 
 
