@@ -12485,9 +12485,9 @@ function renderSupportEffectBlock(prefix, phase, title, color){
     <select class="select" onchange="updateSupportRank('${prefix}','${phase}',${idx},'dir',this.value)"><option value="アップ" ${dir==="アップ"?"selected":""}>アップ</option><option value="ダウン" ${dir==="ダウン"?"selected":""}>ダウン</option></select>
    </div>
    <div class="row3" style="margin-top:6px;">
-    <input class="input" type="number" placeholder="段階" value="${esc(r.stages||"")}" oninput="updateSupportRank('${prefix}','${phase}',${idx},'stages',this.value)">
-    <input class="input" type="number" placeholder="ターン数 T" value="${esc(r.turns||"")}" oninput="updateSupportRank('${prefix}','${phase}',${idx},'turns',this.value)">
-    <input class="input" type="number" placeholder="追加効果 n%" value="${esc(r.bonusPct||"")}" oninput="updateSupportRank('${prefix}','${phase}',${idx},'bonusPct',this.value)">
+    <input class="input" type="number" placeholder="段階" value="${esc(r.stages||"")}" oninput="updateSupportRank('${prefix}','${phase}',${idx},'stages',this.value)" title="段階">
+    <input class="input" type="number" placeholder="ターン数 T" value="${esc(r.turns||"")}" oninput="updateSupportRank('${prefix}','${phase}',${idx},'turns',this.value)" title="ターン数">
+    <input class="input" type="number" min="0" max="100" placeholder="追加効果 n%（発生率）" value="${esc(r.bonusPct||"")}" oninput="updateSupportRank('${prefix}','${phase}',${idx},'bonusPct',this.value)" title="発生率n%で追加効果+1">
    </div>
   </div>`;
  });
@@ -12575,7 +12575,7 @@ function renderSupportEffectFields(prefix, obj, openState) {
  const postOpen = openState ? !!openState.post : false;
  return `
   <div class="mini">スペカ効果（発動前・発動後）</div>
-  <div class="mini" style="margin-top:4px;color:#666;">追加効果％は空欄なら表示しません。表記例：［追加効果n%で＋1］</div>
+  <div class="mini" style="margin-top:4px;color:#666;">追加効果％＝発生率（例：80 → ［追加効果80%で＋1］）。Wiki取込の「発生率n%で追加効果+1」行にも対応。空欄ならなし。</div>
   <div class="mini" style="margin:6px 0;color:#0056b3;">転生ありのとき、チェックした側の効果は前後で共通になります（片方だけ違う効果がある場合はチェックを外して個別入力）。</div>
   <details class="spell-effect-acc" data-spell-phase="pre"${preOpen ? " open" : ""}>
    <summary>▼ 発動前効果</summary>
@@ -14582,10 +14582,17 @@ function wikiParseBulletRow(tokens, currentP){
 /** 発生率n%で追加効果 → bonusPct（n） */
 function wikiParseBonusPct(str){
  const s = String(str||"");
+ // ［発生率80%で追加効果+1］ / 発生率50% / 追加効果80% など
  const m = s.match(/発生率\s*(\d+(?:\.\d+)?)\s*%/)
+  || s.match(/追加効果\s*[＋+]?\s*1.*?発生率\s*(\d+(?:\.\d+)?)\s*%/)
   || s.match(/追加効果\s*(\d+(?:\.\d+)?)\s*%/)
-  || s.match(/\[?\s*発生率\s*(\d+(?:\.\d+)?)/);
+  || s.match(/\[?\s*発生率\s*(\d+(?:\.\d+)?)/)
+  || s.match(/（\s*発生率\s*(\d+(?:\.\d+)?)\s*%/);
  return m ? m[1] : "";
+}
+function formatBonusPctSuffix(bonusPct){
+ if(bonusPct === "" || bonusPct == null) return "";
+ return `［追加効果${bonusPct}%で＋1］`;
 }
 /** 範囲表記 2~3 / 2〜3 / 2-3 → 最大値を返す */
 function wikiTakeMaxRange(str){
@@ -14610,7 +14617,7 @@ function wikiParsePrePostEffectLine(line, bag){
  if(/禁止状態|つよさ低下を.*回復|禁止.*回復/.test(s)){
   const tgt = /味方全体/.test(s) ? "味方全体" : "自身";
   const count = wikiTakeMaxRange(s) || "1";
-  bag.banReleases.push({ target: tgt, count, bonusPct:"" });
+  bag.banReleases.push({ target: tgt, count, bonusPct: wikiParseBonusPct(s) });
   return true;
  }
  // 結界異常付与
@@ -14668,7 +14675,7 @@ function wikiParsePrePostEffectLine(line, bag){
  {
   const m = s.match(/(自身|味方全体)の結界異常を.*?(\d+(?:\.\d+)?)/);
   if(m && /回復/.test(s)){
-   bag.barrierHeals.push({ target:m[1], count: wikiTakeMaxRange(m[2])||m[2], bonusPct:"" });
+   bag.barrierHeals.push({ target:m[1], count: wikiTakeMaxRange(m[2])||m[2], bonusPct: wikiParseBonusPct(s) });
    return true;
   }
  }
@@ -15967,13 +15974,19 @@ function importWikiIntoSkills(text){
   if(!s) return;
   cur[modeKey()].push(s);
  };
- const isBonusLine = line=>/発生率\s*\d+(?:\.\d+)?\s*%/.test(line) && /追加効果/.test(line);
+ const isBonusLine = line=>{
+  const t = String(line||"");
+  if(/発生率\s*\d+(?:\.\d+)?\s*%/.test(t)) return true;
+  if(/追加効果\s*\d+(?:\.\d+)?\s*%/.test(t)) return true;
+  if(/追加効果\s*[＋+]\s*1/.test(t) && /発生率|%/.test(t)) return true;
+  return false;
+ };
  for(const line of lines){
   // 発生率・追加効果は直前の効果行に連結（スキル名扱いにしない）
-  if(isBonusLine(line) || /^\(?\s*発生率/.test(line) || /^\[?\s*発生率/.test(line)){
+  if(isBonusLine(line) || /^\(?\s*発生率/.test(line) || /^\[?\s*発生率/.test(line) || /^［?\s*発生率/.test(line)){
    const arr = cur && cur[modeKey()];
    if(arr && arr.length){
-    arr[arr.length-1] = arr[arr.length-1] + " " + line.replace(/^[　\s\[\(]+/,"").replace(/[\]\)]+$/,"").trim();
+    arr[arr.length-1] = arr[arr.length-1] + " " + line.replace(/^[　\s\[\(［]+/,"").replace(/[\]\)］]+$/,"").trim();
    }
    continue;
   }
@@ -18729,8 +18742,9 @@ function calculateSkillDamage(pack, rows, slots, context){
   if(value === null) return;
   const sign = /ダウン|低下|減/.test(dir) ? -1 : 1;
   const extra = damageNumber(row.bonusPct);
-  if(extra > 0 && extra < 100) missing.add("確率付きの追加段階");
-  const stages = sign*(value+(extra >= 100 ? 1 : 0));
+  // 発生率n%で追加効果+1 → 期待値として +n/100 段階を加算（100%なら+1）
+  const extraStages = (extra != null && extra > 0) ? Math.min(1, extra / 100) : 0;
+  const stages = sign*(value + extraStages);
   if(kind === "永続"){
    const cur = permanent[destination] || 0;
    const next = Math.max(-10, Math.min(10, cur + stages));
@@ -23328,13 +23342,14 @@ function fillBgmSkillsTraitsForm(pack){
 function effectBagWikiLines(fx, banKinds){
  fx = fx || {};
  const out = [];
- (fx.heals||[]).forEach(h=>{ if(h.percent !== "" && h.percent != null) out.push(`${h.target||"自身"}の体力を${h.percent}%回復`); });
+ const bp = (x)=> (typeof formatBonusPctSuffix === "function") ? formatBonusPctSuffix(x && x.bonusPct) : "";
+ (fx.heals||[]).forEach(h=>{ if(h.percent !== "" && h.percent != null) out.push(`${h.target||"自身"}の体力を${h.percent}%回復`+bp(h)); });
  (fx.banReleases||[]).filter(hasBanReleaseCount).forEach(b=>out.push(formatBanReleaseEffect(b)));
- (fx.spiritPowers||[]).forEach(x=>out.push(`${x.target||"自身"}の霊力を${x.amount}上昇`));
- (fx.barriers||[]).forEach(x=>out.push(`${x.target||"自身"}の結界を${x.stacks}枚増加`));
- (fx.barrierHeals||[]).forEach(x=>out.push(`${x.target||"自身"}の結界異常を${x.count}つ回復`));
- (fx.barrierAbnormals||[]).forEach(x=>out.push(`${x.target||"相手単体"}に結界異常「${x.name||""}」を${x.stacks}枚付与${x.turns?`（${x.turns}T）`:""}`));
- (fx.ranks||[]).forEach(x=>out.push(`${x.target||"自身"}の${x.stat||""}を${x.stages}段階${x.dir||""}${x.turns?`（${x.turns}T）`:""}`));
+ (fx.spiritPowers||[]).forEach(x=>out.push(`${x.target||"自身"}の霊力を${x.amount}上昇`+bp(x)));
+ (fx.barriers||[]).forEach(x=>out.push(`${x.target||"自身"}の結界を${x.stacks}枚増加`+bp(x)));
+ (fx.barrierHeals||[]).forEach(x=>out.push(`${x.target||"自身"}の結界異常を${x.count}つ回復`+bp(x)));
+ (fx.barrierAbnormals||[]).forEach(x=>out.push(`${x.target||"相手単体"}に結界異常「${x.name||""}」を${x.stacks}枚付与${x.turns?`（${x.turns}T）`:""}`+bp(x)));
+ (fx.ranks||[]).forEach(x=>out.push(`${x.target||"自身"}の${x.stat||""}を${x.stages}段階${x.dir||""}${x.turns?`（${x.turns}T）`:""}`+bp(x)));
  return out;
 }
 function traitWikiLines(tr, side){
