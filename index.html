@@ -5008,8 +5008,9 @@ function switchEditVariant(variant, skipSave){
  if(bBtn) bBtn.classList.toggle("selected", editVariant==="before");
  if(aBtn) aBtn.classList.toggle("selected", editVariant==="after");
  if(hint) hint.textContent = editVariant==="after" ? "現在：転生後の情報を編集中" : "現在：転生前の情報を編集中";
- // 片方だけスキル未入力ならもう片方で埋めてから表示
+ // 片方だけスキル／特性が未入力ならもう片方で埋めてから表示
  try{ if(typeof fillEmptySkillsBetweenVariants === "function") fillEmptySkillsBetweenVariants(); }catch(e){}
+ try{ if(typeof fillEmptyTraitsBetweenVariants === "function") fillEmptyTraitsBetweenVariants(); }catch(e){}
  loadPackToForm(editVariant==="after" ? afterPack : beforePack);
  // 能力は転生前後で共通のため、切替後も共有データを維持
  try{
@@ -15949,6 +15950,48 @@ function gamerchImportIntoAttack(a, attackKey, raw){
 
 /** Lv.10 と改の列を、それぞれ転生前・転生後のスキルとして取り込む。 */
 /** スキルがほぼ未入力か */
+/** 特性がほぼ未入力か */
+function traitIsEmpty(tr){
+ if(!tr || typeof tr !== "object") return true;
+ if(String(tr.name||"").trim()) return false;
+ if(String(tr.text||"").trim()) return false;
+ if(String(tr.trigger||"").trim()) return false;
+ if(String(tr.type||"").trim() && tr.type !== "特殊") return false;
+ if(tr.chance !== "" && tr.chance != null) return false;
+ if(tr.reduce !== "" && tr.reduce != null) return false;
+ if(tr.allReduce !== "" && tr.allReduce != null) return false;
+ if(tr.yangReduce !== "" && tr.yangReduce != null) return false;
+ if(tr.yinReduce !== "" && tr.yinReduce != null) return false;
+ if(Array.isArray(tr.extraReductions) && tr.extraReductions.some(x=>x && (x.who || x.rate))) return false;
+ const fx = tr.effects;
+ if(fx && typeof fx === "object"){
+  if(["ranks","heals","barriers","barrierAbnormals","banReleases","spiritPowers","barrierHeals"].some(k=>Array.isArray(fx[k]) && fx[k].length)) return false;
+ }
+ return true;
+}
+/** 転生前・後で片方だけ空の特性を、もう片方の内容で埋める */
+function fillEmptyTraitsBetweenVariants(){
+ if(!rebirthEnabled || !beforePack || !afterPack) return false;
+ ensureCharExtra(beforePack);
+ ensureCharExtra(afterPack);
+ if(!Array.isArray(beforePack.traits)) beforePack.traits = [];
+ if(!Array.isArray(afterPack.traits)) afterPack.traits = [];
+ while(beforePack.traits.length < 3) beforePack.traits.push(createEmptyTrait());
+ while(afterPack.traits.length < 3) afterPack.traits.push(createEmptyTrait());
+ let changed = false;
+ for(let i=0;i<3;i++){
+  const b = beforePack.traits[i];
+  const a = afterPack.traits[i];
+  if(traitIsEmpty(b) && !traitIsEmpty(a)){
+   beforePack.traits[i] = JSON.parse(JSON.stringify(a));
+   changed = true;
+  }else if(traitIsEmpty(a) && !traitIsEmpty(b)){
+   afterPack.traits[i] = JSON.parse(JSON.stringify(b));
+   changed = true;
+  }
+ }
+ return changed;
+}
 function skillIsEmpty(sk){
  if(!sk || typeof sk !== "object") return true;
  if(String(sk.name||"").trim()) return false;
@@ -23653,23 +23696,48 @@ function importWikiIntoTraits(text){
  if(!out.length){ alert("特性を検出できませんでした。特性名の行と「・」で始まる効果行を貼り付けてください。"); return { ok:false }; }
  const count = out.length;
  while(out.length < 3) out.push(createEmptyTrait());
- if(hasVariants){
+ while(afterTraits.length < 3) afterTraits.push(createEmptyTrait());
+ const afterOut = afterTraits.slice(0,3);
+ while(afterOut.length < 3) afterOut.push(createEmptyTrait());
+ // 転生差分が取れない／転生ONのときは両側へ。差分があるときも空側は埋める
+ if(hasVariants || rebirthEnabled){
   const side = rebirthEnabled ? editVariant : "before";
   if(!rebirthEnabled){
    setRebirthUI(true, "before");
   }else{
-   const snap = snapshotFormToPack();
-   if(side === "after") afterPack = snap; else beforePack = snap;
+   try{
+    const snap = snapshotFormToPack();
+    if(side === "after") afterPack = snap; else beforePack = snap;
+   }catch(e){}
   }
-  beforePack.traits = out;
-  afterPack.traits = afterTraits.slice(0,3);
+  if(!beforePack) beforePack = emptyPack();
+  if(!afterPack) afterPack = JSON.parse(JSON.stringify(beforePack));
+  ensureCharExtra(beforePack); ensureCharExtra(afterPack);
+  for(let i=0;i<3;i++){
+   const beforeTr = out[i] || createEmptyTrait();
+   let afterTr = hasVariants ? (afterOut[i] || createEmptyTrait()) : JSON.parse(JSON.stringify(beforeTr));
+   // 差分なし or 片側空 → 同じ内容
+   if(!hasVariants){
+    afterTr = JSON.parse(JSON.stringify(beforeTr));
+   }else if(traitIsEmpty(beforeTr) && !traitIsEmpty(afterTr)){
+    beforePack.traits[i] = JSON.parse(JSON.stringify(afterTr));
+    afterPack.traits[i] = afterTr;
+    continue;
+   }else if(!traitIsEmpty(beforeTr) && traitIsEmpty(afterTr)){
+    afterTr = JSON.parse(JSON.stringify(beforeTr));
+   }
+   beforePack.traits[i] = beforeTr;
+   afterPack.traits[i] = afterTr;
+  }
+  fillEmptyTraitsBetweenVariants();
   switchEditVariant(side, true);
  }else{
+  // 転生なし・差分なし → 編集中パックのみ
   pack.traits = out;
   fillBgmSkillsTraitsForm(pack);
  }
  try{ const p=document.getElementById("wikiTraitsPaste"); if(p) p.value=""; }catch(e){}
- return { ok:true, count, totalFound: traits.length, unparsed, rebirthImported:hasVariants };
+ return { ok:true, count, totalFound: traits.length, unparsed, rebirthImported:hasVariants || rebirthEnabled };
 }
 
 function bindBgmSkillsTraitsForm(){
