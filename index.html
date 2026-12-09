@@ -11335,14 +11335,14 @@ function renderRank2List(skill, container, d = getSpecialSkillData(skill), sourc
     <div class="mini" style="margin-top:6px">対象</div>
     <select class="select" data-rank2-field="target" data-rank2-idx="${idx}">
      ${(skill.includes("デバフ")
-        ? ["相手","相手全体"]
+        ? ["相手","相手単体","相手全体"]
         : ["自身","味方全体"]
       ).map(x=>{
         const def = skill.includes("デバフ") ? "相手" : "自身";
         let cur = String(item.target||def);
         if(skill.includes("デバフ")){
-          if(cur==="対象" || cur==="自身") cur = "相手";
-          else if(cur==="対象全体" || cur==="味方全体") cur = "相手全体";
+          if(cur==="対象" || cur==="自身" || cur==="味方全体") cur = "相手";
+          else if(cur==="対象全体") cur = "相手全体";
         }
         return `<option value="${x}" ${cur===x?"selected":""}>${x}</option>`;
       }).join("")}
@@ -18756,7 +18756,18 @@ function damageAttackLevelMultiplier(attackLevel){
 const SKILL_DAMAGE_STATS = {体力:"hp",陽攻:"yangAtk",陰攻:"yinAtk",陽防:"yangDef",陰防:"yinDef",速力:"speed",命中:"hit",回避:"evade",CRI命中:"criHit",CRI回避:"criEvade",CRI攻撃:"criAtk",CRI防御:"criDef"};
 
 function damageOwnTarget(target){
- return !target || ["自身","味方全体","味方単体"].includes(target);
+ const t = String(target||"").trim();
+ if(!t) return true;
+ // 味方側
+ if(/^(自身|味方)/.test(t)) return true;
+ // 敵側
+ if(/^(相手|敵|対象)/.test(t)) return false;
+ return true;
+}
+function damageEnemyTarget(target){
+ const t = String(target||"").trim();
+ if(!t) return false;
+ return /^(相手|敵|対象)/.test(t);
 }
 function damageRankDestination(stat,target){
  // 陽攻II / 陽攻Ⅱ / 陽攻 Rank2 など → 基礎ステ名へ
@@ -18766,11 +18777,28 @@ function damageRankDestination(stat,target){
   .trim();
  const key = SKILL_DAMAGE_STATS[baseStat];
  if(!key || key === "hp") return null;
- if(/^(相手|敵|対象)/.test(target || "")){
-  if(/^(yang|yin)Def$/.test(key)) return key.replace(/Def$/,"EnemyDefRank");
-  return ["evade","criEvade","criDef"].includes(key) ? key+"Rank" : null;
+ // 敵（相手・対象・敵）への効果
+ if(damageEnemyTarget(target)){
+  // 防：陽防/陰防 → yangEnemyDefRank / yinEnemyDefRank
+  if(key === "yangDef") return "yangEnemyDefRank";
+  if(key === "yinDef") return "yinEnemyDefRank";
+  // 攻：弾性弾などで参照
+  if(key === "yangAtk") return "yangEnemyAtkRank";
+  if(key === "yinAtk") return "yinEnemyAtkRank";
+  // 速力：精密弾などで参照
+  if(key === "speed") return "enemySpeedRank";
+  // 回避・CRI回避・CRI防御
+  if(key === "evade") return "evadeRank";
+  if(key === "criEvade") return "criEvadeRank";
+  if(key === "criDef") return "criDefRank";
+  // 命中・CRI命中・CRI攻撃を敵に付けた場合は火力式では直接使わない
+  return null;
  }
- return damageOwnTarget(target) && !["evade","criEvade","criDef"].includes(key) ? key+"Rank" : null;
+ // 自機・味方
+ if(!damageOwnTarget(target)) return null;
+ // 敵専用キーは自機側に載せない
+ if(["evade","criEvade","criDef"].includes(key)) return null;
+ return key+"Rank";
 }
 function damagePreEffects(attack){
  const structured = attack?.preEffects;
@@ -18888,8 +18916,15 @@ function calculateSkillDamage(pack, rows, slots, context){
   }
  };
  const rankRow = (row,stat,n,dir,kind)=>{
-  const destination = damageRankDestination(stat,row.target);
-  if(!destination) return;
+  let tgt = String((row && row.target) || "").trim();
+  // デバフで対象未指定は敵側
+  if(!tgt && /ダウン|低下|減/.test(String(dir||""))) tgt = "相手";
+  if(!tgt) tgt = "自身";
+  const destination = damageRankDestination(stat, tgt);
+  if(!destination){
+   // 敵に付けた命中など、火力に使わないステは無視（未対応扱いにはしない）
+   return;
+  }
   const value = read(n,stat+"の段階");
   if(value === null) return;
   const sign = /ダウン|低下|減/.test(dir) ? -1 : 1;
