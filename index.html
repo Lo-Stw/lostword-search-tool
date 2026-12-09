@@ -12448,8 +12448,15 @@ function renderSupportEffectBlock(prefix, phase, title, color){
  ensureSupportEffects(obj);
  const bag = phase === "pre" ? obj.preEffects : obj.postEffects;
  const spellLocation = prefix.startsWith("att-") ? prefix.slice(4) + ":" + phase : "";
+ // スキル1〜4 → skill1..skill4（RankⅡパネル用）
+ let skillActLoc = "";
+ if(/^skill-\d+$/.test(prefix)){
+  skillActLoc = "skill" + (Number(prefix.replace("skill-","")) + 1);
+ }
+ const rank2ActLoc = ACT_LOC_TO_SOURCE[spellLocation] ? spellLocation : (ACT_LOC_TO_SOURCE[skillActLoc] ? skillActLoc : "");
  const isSpellPhase = !!ACT_LOC_TO_SOURCE[spellLocation];
- const rankStats = isSpellPhase ? STAT_TARGETS : getEffectRankStats();
+ // RankⅡは専用パネルで扱うので、通常つよさ欄は基礎ステのみ（スキル・スペカ共通）
+ const rankStats = rank2ActLoc ? STAT_TARGETS : getEffectRankStats();
  const abList = (typeof ABNORMAL !== "undefined" && ABNORMAL.length) ? ABNORMAL : ["毒霧","帯電","燃焼","凍結","暗闇"];
  const T_ALL = (typeof EFFECT_TARGETS_ALL!=="undefined") ? EFFECT_TARGETS_ALL : ["自身","味方全体","相手単体","相手全体"];
  const T_ALLY = (typeof EFFECT_TARGETS_ALLY!=="undefined") ? EFFECT_TARGETS_ALLY : ["自身","味方全体"];
@@ -12475,7 +12482,7 @@ function renderSupportEffectBlock(prefix, phase, title, color){
  });
  html += `<button type="button" class="btn-add" onclick="addSupportBagItem('${prefix}','${phase}','barrierAbnormals')">＋ 結界異常付与</button>`;
 
- if(isSpellPhase) html += `<div data-spell-rank2="${spellLocation}"></div>`;
+ if(rank2ActLoc) html += `<div data-spell-rank2="${rank2ActLoc}"></div>`;
  html += `<div class="mini" style="font-weight:700;margin:12px 0 4px;">つよさ上昇・低下</div>`;
  (bag.ranks||[]).forEach((r, idx)=>{
   const tgt = T_ALL.includes(r.target) ? r.target : (r.target==="対象"?"相手単体":"味方全体");
@@ -12662,8 +12669,41 @@ function removeSupportRank(prefix, phase, idx){
 function updateSupportRank(prefix, phase, idx, key, value){
  const obj = getTargetObjectByPrefix(prefix);
  if(!obj) return;
- const r = getSupportBag(obj, phase).ranks[idx];
+ const bag = getSupportBag(obj, phase);
+ const r = bag.ranks[idx];
  if(r) r[key] = value;
+ // RankⅡステを選んだら特殊スキル RANKⅡ へ移す
+ try{
+  if(key === "stat" && r && /Ⅱ|II|Rank\s*[2２]/i.test(String(value||""))){
+   let source = "スキル";
+   if(/^skill-\d+$/.test(prefix)) source = "スキル" + (Number(prefix.replace("skill-",""))+1);
+   else if(prefix.startsWith("att-")){
+    const loc = prefix.slice(4) + ":" + phase;
+    source = (typeof ACT_LOC_TO_SOURCE !== "undefined" && ACT_LOC_TO_SOURCE[loc]) ? ACT_LOC_TO_SOURCE[loc] : source;
+   }
+   const dir = String(r.dir||"");
+   const skillName = /ダウン|低下|減/.test(dir) ? "RANKⅡデバフ" : "RANKⅡバフ";
+   if(!specialData[skillName]) specialData[skillName] = { enabled:true, list:[] };
+   if(!Array.isArray(specialData[skillName].list)) specialData[skillName].list = [];
+   const base = String(value||"").normalize("NFKC").replace(/\s*(?:Rank\s*)?(?:Ⅱ|II|[2２])$/i,"").trim();
+   specialData[skillName].list.push({
+    source, target: r.target || (skillName.includes("デバフ")?"相手":"自身"),
+    stat: base, stage: r.stages ?? r.stage ?? "", turns: r.turns || "", bonusPct: r.bonusPct || ""
+   });
+   specialData[skillName].enabled = true;
+   bag.ranks.splice(idx, 1);
+   const toggle = document.getElementById("ss-" + skillName);
+   if(toggle && !toggle.classList.contains("on")) toggle.classList.add("on");
+   // 再描画
+   if(prefix.startsWith("skill-") || prefix.startsWith("trait-")){
+    const pack = activeCharExtraPack || beforePack;
+    if(pack) fillBgmSkillsTraitsForm(pack);
+   }else{
+    refreshBuffDebuffContainer(prefix);
+    if(typeof refreshSpellRank2Editors === "function") refreshSpellRank2Editors();
+   }
+  }
+ }catch(e){ console.warn(e); }
  try{ if((phase==="pre" && obj.sharePreEffects) || (phase==="post" && obj.sharePostEffects)) syncSharedSpellPhase(prefix, phase); }catch(e){}
 }
 function addSupportHeal(prefix, phase){
@@ -23249,6 +23289,92 @@ function renderBgmLinksEditor(links, pack){
   };
  });
 }
+
+/** つよさ欄の RankⅡ（陽攻II 等）を特殊スキル RANKⅡ へ移し、通常 ranks から外す */
+function migrateRank2FromEffectBags(pack){
+ if(!pack) return;
+ if(!pack.specialSkills) pack.specialSkills = {};
+ // live specialData とマージ
+ try{
+  ["RANKⅡバフ","RANKⅡデバフ"].forEach(k=>{
+   if(typeof specialData !== "undefined" && specialData[k] && !pack.specialSkills[k])
+    pack.specialSkills[k] = specialData[k];
+  });
+ }catch(e){}
+ const ss = pack.specialSkills;
+ if(!ss) return;
+ const ensureList = (skillName)=>{
+  if(!ss[skillName]) ss[skillName] = { enabled:false, list:[] };
+  if(!Array.isArray(ss[skillName].list)) ss[skillName].list = [];
+  return ss[skillName];
+ };
+ const isR2Stat = (st)=> /Ⅱ|II|Rank\s*[2２]|ランク\s*[2２]/i.test(String(st||""));
+ const baseStat = (st)=> String(st||"").normalize("NFKC")
+  .replace(/\s*(?:Rank\s*)?(?:Ⅱ|II|[2２])$/i, "")
+  .replace(/\s*ランク\s*[2２]$/i, "")
+  .trim();
+ const pushR2 = (skillName, source, row)=>{
+  const d = ensureList(skillName);
+  const stat = baseStat(row.stat);
+  if(!stat) return;
+  const stage = row.stages ?? row.stage ?? row.rank ?? "";
+  const target = row.target || (skillName.includes("デバフ") ? "相手" : "自身");
+  const key = [source, target, stat, String(stage)].join("|");
+  const exists = (d.list||[]).some(it=>{
+   const s = pickRank2Source(it) || "";
+   const st = pickRank2Stat(it) || "";
+   const sg = String(pickRank2Stage(it) ?? "");
+   const tg = it.target || "";
+   return [s, tg, st, sg].join("|") === key;
+  });
+  if(exists) return;
+  d.list.push({
+   source, target, stat, stage: stage === "" || stage == null ? "" : String(stage),
+   turns: row.turns || "", bonusPct: row.bonusPct || ""
+  });
+  d.enabled = true;
+ };
+ const pullFromBag = (bag, source)=>{
+  if(!bag || !Array.isArray(bag.ranks) || !bag.ranks.length) return;
+  const kept = [];
+  bag.ranks.forEach(row=>{
+   if(!row) return;
+   if(!isR2Stat(row.stat)){ kept.push(row); return; }
+   const dir = String(row.dir||"");
+   const skillName = /ダウン|低下|減/.test(dir) ? "RANKⅡデバフ" : "RANKⅡバフ";
+   pushR2(skillName, source, row);
+  });
+  bag.ranks = kept;
+ };
+ // スキル
+ (pack.skills||[]).forEach((sk, i)=>{
+  if(!sk || !sk.effects) return;
+  pullFromBag(sk.effects, "スキル"+(i+1));
+ });
+ // 攻撃の発動前/後
+ const attacks = pack.attacks || {};
+ Object.keys(attacks).forEach(key=>{
+  const a = attacks[key];
+  if(!a) return;
+  const preSrc = ACT_LOC_TO_SOURCE[key+":pre"];
+  const postSrc = ACT_LOC_TO_SOURCE[key+":post"];
+  if(preSrc) pullFromBag(a.preEffects, preSrc);
+  if(postSrc) pullFromBag(a.postEffects, postSrc);
+ });
+ if(typeof specialData !== "undefined" && pack.specialSkills === specialData){
+  // already same ref
+ }else if(pack.specialSkills){
+  // copy enabled flags into live specialData if editing
+  try{
+   ["RANKⅡバフ","RANKⅡデバフ"].forEach(k=>{
+    if(pack.specialSkills[k] && typeof specialData !== "undefined"){
+     specialData[k] = pack.specialSkills[k];
+    }
+   });
+  }catch(e){}
+ }
+}
+
 function fillBgmSkillsTraitsForm(pack){
  ensureCharExtra(pack);
  activeCharExtraPack = pack;
@@ -23265,6 +23391,17 @@ function fillBgmSkillsTraitsForm(pack){
  renderBgmLinksEditor(pack.bgm.links, pack);
  const skBox = document.getElementById("charSkillsEditor");
  if(skBox){
+  // まず live の specialData を pack に寄せてから、つよさ欄の RankⅡ を特殊スキルへ移す
+  try{
+   if(!pack.specialSkills) pack.specialSkills = {};
+   ["RANKⅡバフ","RANKⅡデバフ"].forEach(k=>{
+    if(specialData[k]) pack.specialSkills[k] = specialData[k];
+   });
+   migrateRank2FromEffectBags(pack);
+   ["RANKⅡバフ","RANKⅡデバフ"].forEach(k=>{
+    if(pack.specialSkills[k]) specialData[k] = pack.specialSkills[k];
+   });
+  }catch(e){ console.warn(e); }
   const openSkills = new Set([...skBox.querySelectorAll("details[data-skill-entry]")].filter(el=>el.open).map(el=>Number(el.dataset.skillEntry)));
   skBox.innerHTML = pack.skills.slice(0, charSkillSlotCount()).map((sk, i)=>{
    const prefix = `skill-${i}`;
@@ -23296,6 +23433,7 @@ function fillBgmSkillsTraitsForm(pack){
   });
   skBox.oninput = skBox.onchange = updateSkillPreviews;
  }
+   try{ if(typeof refreshSpellRank2Editors === "function") refreshSpellRank2Editors(); }catch(e){}
  const trBox = document.getElementById("charTraitsEditor");
  if(trBox){
   const openTraits = new Set([...trBox.querySelectorAll("details[data-trait-entry]")].filter(el=>el.open).map(el=>Number(el.dataset.traitEntry)));
