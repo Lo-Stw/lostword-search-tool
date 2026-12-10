@@ -352,6 +352,7 @@ body.theme-dark #detailModal a{color:#a8ceff}
 .damage-calculator-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .damage-calculator-head h2,.damage-calculator-body h3{margin:0;font-size:16px}
 .damage-attack-title{margin:8px 0;font-weight:700;overflow-wrap:anywhere}
+.damage-total{white-space:pre-wrap}
 .damage-total,.damage-index-total{display:block;margin:10px 0;font-weight:700}
 .damage-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px;margin:10px 0}
 .damage-grid>label{font-size:12px;min-width:0}
@@ -18685,7 +18686,7 @@ function getOrderedAttacks(attacks){
 const DAMAGE_REFERENCE = "https://keisan.site/ja/exec/user/1699596625";
 const DAMAGE_INDEX_ENEMY_DEFENSE = 4000;
 const DAMAGE_INDEX_CONDITIONS = "全Rankバフ・デバフMAX（攻撃・速力・自機防御×4、CRI率×3、CRI時×5）、敵防御" + DAMAGE_INDEX_ENEMY_DEFENSE + "固定、フルブレイク×4、係数0.4";
-const DAMAGE_BASIC = { boost:3, level:100, attackLevel:5, enemyYang:2000, enemyYin:2000, random:1 };
+const DAMAGE_BASIC = { boost:3, level:100, attackLevel:5, enemyYang:2000, enemyYin:2000, random:1, enemyAoeResist:0, enemySingleResist:0 };
 
 function damageNumber(value){
  if(value == null || !String(value).trim()) return null;
@@ -18817,6 +18818,11 @@ function calculateSkillDamage(pack, rows, slots, context){
  const options = {level:context.level, boost:context.boost, enemyYang:4000, enemyYin:4000,
   fullBreak:context.fullBreak, ...context.manual, skillScenario:true, sequentialRanks:true,
   abilities: context.abilities || pack.abilities || null};
+ // 攻撃の単体/全体（攻撃耐性用）。manual に無ければ attack.range から
+ if(options.attackIsAoe == null){
+  const ar = String((context.attack && context.attack.range) || (context.manual && context.manual.attackRange) || "");
+  options.attackIsAoe = /全体/.test(ar);
+ }
  const stats = {...(context.stats || (pack.statsUnknown ? {} : pack.stats))};
  const baseStats = {...stats};
  const missing = new Set();
@@ -18934,7 +18940,8 @@ function calculateSkillDamage(pack, rows, slots, context){
   const stages = sign*(value + extraStages);
   if(kind === "永続"){
    const cur = permanent[destination] || 0;
-   const next = Math.max(-10, Math.min(10, cur + stages));
+   // 永続は±11以上も有効（超過分は stageFactor で 1/3 減衰）
+   const next = Math.max(-20, Math.min(20, cur + stages));
    const delta = next - cur;
    if(delta){
     permanent[destination] = next;
@@ -19095,31 +19102,49 @@ function calculateSkillDamage(pack, rows, slots, context){
    }
   }
  };
- // 自機の特殊スキル
- applyActiveSpecialEntries(active, { slots, sourcePrefix:"", allowField:true });
- // 他キャラの特殊スキル（絞り込みで選んだもの＋選択スキルに紐づくもの）
+ // 他キャラ特殊スキルを先に集め、自機と名前が被る場合の優先度を解決してから適用
+ const allyFilter = new Set(context.allySpecialFilter || []);
+ const groups = (typeof groupAllySkillSelections === "function")
+  ? groupAllySkillSelections(context.allySkills || [])
+  : [];
+ const allyActiveList = [];
  try{
-  const allyFilter = new Set(context.allySpecialFilter || []);
-  const groups = (typeof groupAllySkillSelections === "function")
-   ? groupAllySkillSelections(context.allySkills || [])
-   : [];
   groups.forEach(g=>{
    if(!g || !g.pack) return;
    const allySs = normalizeSpecialSkillsObject(g.pack.specialSkills || {});
    const allySlots = g.skillIndexes || [];
    const allySourceMatch = sources => allySlots.some(i=>sources.some(source=>sourceMatchesActivationLocation(source,"skill"+(i+1))));
-   // スキル番号に紐づく特殊スキル
    let allyActive = projectSpecialSkills(allySs, allySourceMatch);
-   // 絞り込みで選んだ特殊スキルは発動箇所に関わらず反映（チーム支援用）
    allyFilter.forEach(name=>{
     const root = allySs[name];
     if(!root || !root.enabled) return;
     if(!allyActive[name]) allyActive[name] = root;
    });
-   // スキル未選択でも絞り込み特殊スキルだけは反映したい場合：skillIndexes が空でも filter があれば処理
-   if(!Object.keys(allyActive).length) return;
-   const prefix = (g.labelPrefix || "他キャラ") + "：";
-   applyActiveSpecialEntries(allyActive, { slots: allySlots, sourcePrefix: prefix, allowField:false });
+   if(Object.keys(allyActive).length)
+    allyActiveList.push({ allyActive, allySlots, prefix:(g.labelPrefix || "他キャラ") + "：" });
+  });
+ }catch(e){ console.warn("ally special skills collect", e); }
+ const prio = context.specialSkillPriority || "stack";
+ if(prio === "self"){
+  allyActiveList.forEach(x=>{
+   Object.keys(x.allyActive).forEach(name=>{
+    if(active[name] && active[name].enabled) delete x.allyActive[name];
+   });
+  });
+ }else if(prio === "ally"){
+  allyActiveList.forEach(x=>{
+   Object.keys(x.allyActive).forEach(name=>{
+    if(x.allyActive[name] && active[name]) delete active[name];
+   });
+  });
+ }
+ // 自機の特殊スキル
+ applyActiveSpecialEntries(active, { slots, sourcePrefix:"", allowField:true });
+ // 他キャラの特殊スキル
+ try{
+  allyActiveList.forEach(x=>{
+   if(!Object.keys(x.allyActive).length) return;
+   applyActiveSpecialEntries(x.allyActive, { slots: x.allySlots, sourcePrefix: x.prefix, allowField:false });
   });
  }catch(e){ console.warn("ally special skills", e); }
  transfers.forEach(({to,value})=>{
@@ -19182,9 +19207,20 @@ function calculateSkillDamage(pack, rows, slots, context){
  }catch(e){}
  options.permanent = {};
  Object.keys(permanent).forEach(k=>{
-  const v = Math.max(-10, Math.min(10, damageCleanNumber(permanent[k])||0));
+  const v = Math.max(-20, Math.min(20, damageCleanNumber(permanent[k])||0));
   if(v) options.permanent[k] = v;
  });
+ // 手入力の永続（form: permanent_yangAtkRank 等）を上乗せ
+ try{
+  const man = context.manual || {};
+  (DAMAGE_RANK_FIELDS||[]).forEach(([key])=>{
+   const raw = man["permanent_"+key];
+   const v = damageNumber(raw);
+   if(v === null || !v) return;
+   const clamped = Math.max(-20, Math.min(20, v));
+   options.permanent[key] = Math.max(-20, Math.min(20, (options.permanent[key]||0) + clamped));
+  });
+ }catch(e){}
  if(field){
   options.fieldUp = {};
   options.fieldDown = {};
@@ -19476,7 +19512,24 @@ function calculateAttackDamage(stats, rows, settings = DAMAGE_BASIC){
    damageRank(rankValue("criAtkRank")-rankValue("criDefRank"),.3) * damageRank(rankValue("criAtkRank2")-rankValue("criDefRank2"),.3);
   const criticalMultiplier = (1 + criDamageRank) * percent(o.criDamageBonus) * num(o.skillCriMultiplier,1) * up("CRI攻撃") * percent(o.fieldDown?.["CRI防御"]);
   const base = b.count * b.power * up("威力") * num(o.level) * damageAttackLevelMultiplier(num(o.attackLevel)) * (adjustedAtk/enemyFinal) * (o.skillScenario ? .4 : 1);
-  const value = base * hit * (1+critical*(criticalMultiplier-1)) * (o.fullBreak ? 4 : 1) *
+  // 攻撃耐性（貫通でも有効。フルブレイクで解除＝無効）
+  // 全体耐性 n段: 全体÷(1+0.3n) / 単体×(1+0.3n)
+  // 単体耐性 n段: 単体÷(1+0.05n) / 全体×(1+0.05n)
+  let attackResist = 1;
+  if(!o.fullBreak){
+   const aoeR = Math.max(0, Math.min(10, num(o.enemyAoeResist)));
+   const singleR = Math.max(0, Math.min(10, num(o.enemySingleResist)));
+   const isAoe = !!o.attackIsAoe;
+   if(aoeR > 0){
+    const f = 1 + 0.3 * aoeR;
+    attackResist *= isAoe ? (1 / f) : f;
+   }
+   if(singleR > 0){
+    const f = 1 + 0.05 * singleR;
+    attackResist *= isAoe ? f : (1 / f);
+   }
+  }
+  const value = base * hit * (1+critical*(criticalMultiplier-1)) * (o.fullBreak ? 4 : 1) * attackResist *
    num(b.element,1)*num(b.skillMultiplier,1)*percent(b.story)*percent(b.bonus)*probability(1-num(b.reduction)/100)*num(o.random,1) *
    percent(o.damageBonus)*probability(1-num(o.damageCut)/100) *
    percent(num(o.hpPower) * (stats.hp > 0 ? probability(num(o.currentHp,stats.hp)/stats.hp) : 0));
@@ -19650,7 +19703,8 @@ function syncDamageFormFields(form, result, opts){
  if(!form || !result) return;
  opts = opts || {};
  const force = !!opts.force;
- const canWrite = el => force || !el || el.getAttribute("data-user-edit") !== "1";
+ // 手入力（data-user-edit=1）は force でも上書きしない
+ const canWrite = el => !!(el && el.getAttribute("data-user-edit") !== "1");
  const setAuto = (el, auto, key)=>{
   if(!el || !canWrite(el)) return;
   let v = auto;
@@ -19755,6 +19809,29 @@ function syncDamageFormFields(form, result, opts){
  }
  const rankNote = form.querySelector("[data-rank-auto-note]");
  if(rankNote) rankNote.textContent = "自動：" + formatDamageAppliedMap(result.appliedRanks, rankLabels);
+ // 永続の内訳（手入力＋スキル）
+ try{
+  const perm = (result.permanent && typeof result.permanent === "object") ? result.permanent : {};
+  const permParts = Object.keys(perm).filter(k=>perm[k]).map(k=>{
+   const lab = rankLabels[k] || k;
+   const v = perm[k];
+   return lab + (v>0?"+":"") + v;
+  });
+  const permEls = form.querySelectorAll("[data-permanent-note]");
+  // inject notes under permanent sections if present
+  form.querySelectorAll("details").forEach(d=>{
+   const sum = d.querySelector("summary");
+   if(!sum || !/永続/.test(sum.textContent||"")) return;
+   let note = d.querySelector("[data-permanent-note]");
+   if(!note){
+    note = document.createElement("p");
+    note.className = "mini";
+    note.setAttribute("data-permanent-note","1");
+    sum.insertAdjacentElement("afterend", note);
+   }
+   note.textContent = permParts.length ? ("適用中：" + permParts.join(" ／ ")) : "適用中：なし";
+  });
+ }catch(e){}
  const adjNote = form.querySelector("[data-adjust-auto-note]");
  if(adjNote) adjNote.textContent = "自動：" + formatDamageAppliedMap({...bonusMap, ...abn}, Object.fromEntries((DAMAGE_ADJUSTMENTS||[]).map(x=>[x[0],x[1]])));
 }
@@ -19809,10 +19886,17 @@ function renderAllySkillPickerHtml(excludeCharId){
   <details class="damage-ally-skills">
    <summary>他キャラクターのスキルを使用</summary>
    <p class="mini">先に特殊スキルを選ぶと、それを持つキャラが一覧表示されます。複数選択可。選んだ特殊スキル（共鳴・響奏など）と、選んだキャラのスキル1〜4のバフ／デバフを火力計算に加えます。</p>
+   <div class="mini" style="font-weight:700;margin:6px 0 4px;">同じ特殊スキルが自機にもあるとき</div>
+   <select class="input" name="specialSkillPriority" style="margin-bottom:8px;">
+    <option value="self">自機を優先</option>
+    <option value="ally">他キャラを優先</option>
+    <option value="stack">両方とも加算（従来）</option>
+   </select>
    <div class="mini" style="font-weight:700;margin:6px 0 4px;">特殊スキルで絞り込み</div>
    <div data-ally-ss-list style="display:flex;flex-wrap:wrap;gap:4px;max-height:120px;overflow:auto;padding:4px 0;">${specialOpts}</div>
    <div class="mini" style="font-weight:700;margin:10px 0 4px;">対象キャラクター</div>
    <div data-ally-char-list class="mini" style="color:#666;">特殊スキルを選ぶと候補が出ます</div>
+   <div data-ally-stats-panel style="margin-top:10px;"></div>
   </details>`;
 }
 
@@ -19926,6 +20010,98 @@ function rebuildAllyCharList(form, excludeCharId){
   </div>`;
  }).filter(Boolean).join("") || '<span class="mini" style="color:#666;">スキル入力のある該当キャラがいません</span>';
 }
+
+/** 注目補正（Wiki小ネタ準拠） */
+function focusWeight(rank){
+ const r = Number(rank)||0;
+ if(r >= 0) return Math.pow(1 + r * 0.3, 3);
+ return Math.pow(1 / (1 + Math.abs(r) * 0.3), 1.5);
+}
+/** 敵スロットUI（1〜3） */
+function renderEnemySlots(form){
+ if(!form) return;
+ const box = form.querySelector("[data-enemy-slots]");
+ if(!box) return;
+ const n = Math.max(1, Math.min(3, Number(formNamedElement(form,"enemyCount")?.value)||1));
+ const shared = !!(formNamedElement(form,"enemyDebuffShared")?.checked);
+ // 既存入力を保持
+ const prev = {};
+ box.querySelectorAll("input[name],select[name]").forEach(el=>{ if(el.name) prev[el.name]=el.value; });
+ let html = "";
+ for(let i=0;i<n;i++){
+  const yi = prev["enemyYang_"+i] ?? (i===0 ? (formNamedElement(form,"enemyYang")?.value || DAMAGE_INDEX_ENEMY_DEFENSE) : (prev["enemyYang_0"]||DAMAGE_INDEX_ENEMY_DEFENSE));
+  const xi = prev["enemyYin_"+i] ?? (i===0 ? (formNamedElement(form,"enemyYin")?.value || DAMAGE_INDEX_ENEMY_DEFENSE) : (prev["enemyYin_0"]||DAMAGE_INDEX_ENEMY_DEFENSE));
+  const fi = prev["enemyFocus_"+i] ?? "0";
+  html += `<div class="char-extra-entry" style="margin:6px 0;padding:8px;border:1px solid rgba(160,130,70,.25);border-radius:8px;">
+   <div class="mini" style="font-weight:700;">敵${i+1}</div>
+   <div class="damage-grid">
+    <label>陽防<input class="input" type="number" name="enemyYang_${i}" value="${esc(yi)}" min="1"></label>
+    <label>陰防<input class="input" type="number" name="enemyYin_${i}" value="${esc(xi)}" min="1"></label>
+    <label>注目Rank<input class="input" type="number" name="enemyFocus_${i}" value="${esc(fi)}" min="-10" max="10" step="1" title="全体攻撃のダメージ配分に使用"></label>
+   </div>
+   ${i===0?`<p class="mini" style="margin:4px 0 0;color:#666;">※注目：全体攻撃時の被ダメ割合。(+は(1+0.3R)^3、−は(1/(1+0.3|R|))^1.5 で配分)</p>`:""}
+  </div>`;
+ }
+ box.innerHTML = html;
+ // 互換：先頭を従来の enemyYang/enemyYin にミラー
+ const syncPrimary = ()=>{
+  const y = formNamedElement(form,"enemyYang_0");
+  const x = formNamedElement(form,"enemyYin_0");
+  let hy = formNamedElement(form,"enemyYang");
+  let hx = formNamedElement(form,"enemyYin");
+  if(!hy){
+   hy = document.createElement("input"); hy.type="hidden"; hy.name="enemyYang"; form.appendChild(hy);
+  }
+  if(!hx){
+   hx = document.createElement("input"); hx.type="hidden"; hx.name="enemyYin"; form.appendChild(hx);
+  }
+  if(y) hy.value = y.value;
+  if(x) hx.value = x.value;
+ };
+ syncPrimary();
+ box.querySelectorAll("[name^=enemyYang_],[name^=enemyYin_]").forEach(el=>{
+  el.addEventListener("input", syncPrimary);
+ });
+}
+function rebuildAllyStatsPanel(form, selfCharId){
+ if(!form) return;
+ const panel = form.querySelector("[data-ally-stats-panel]");
+ if(!panel) return;
+ const items = (typeof collectAllySkillSlotsFromForm==="function") ? collectAllySkillSlotsFromForm(form) : [];
+ // 蓄積を持つ他キャラだけ
+ const seen = new Map();
+ items.forEach(it=>{
+  if(!it||!it.pack) return;
+  const ss = it.pack.specialSkills||{};
+  const hasAcc = ss["蓄積"] && ss["蓄積"].enabled;
+  if(!hasAcc) return;
+  const key = String(it.charId)+"|"+String(it.side||"");
+  if(seen.has(key)) return;
+  seen.set(key, it);
+ });
+ if(!seen.size){
+  panel.innerHTML = "";
+  return;
+ }
+ let html = `<div class="mini" style="font-weight:700;margin:8px 0 4px;">他キャラステータス（蓄積など用）</div>
+  <p class="mini" style="color:#666;">蓄積の参照元になるキャラのステを変更できます。空欄はキャラデータ値を使用。</p>`;
+ seen.forEach((it,key)=>{
+  const st = (it.pack.stats||{});
+  const pref = "allyStat_"+String(it.charId)+"_"+String(it.side||"before")+"_";
+  html += `<div class="char-extra-entry" style="margin:6px 0;padding:8px;border:1px solid rgba(120,140,180,.3);border-radius:8px;">
+   <div class="mini" style="font-weight:700;">${esc(it.character||it.charId)}（${it.side==="after"?"転生後":"転生前"}）</div>
+   <div class="damage-grid">
+    ${["yangAtk","yinAtk","yangDef","yinDef","speed","hp"].map(k=>{
+     const labels={yangAtk:"陽攻",yinAtk:"陰攻",yangDef:"陽防",yinDef:"陰防",speed:"速力",hp:"体力"};
+     const v = form.querySelector(`[name="${pref}${k}"]`)?.value ?? "";
+     return `<label>${labels[k]}<input class="input" type="number" name="${pref}${k}" value="${esc(v)}" placeholder="${esc(st[k]??"")}"></label>`;
+    }).join("")}
+   </div>
+  </div>`;
+ });
+ panel.innerHTML = html;
+}
+
 function collectAllySkillSlotsFromForm(form){
  if(!form) return [];
  const out = [];
@@ -20063,6 +20239,10 @@ function openDamageCalculator(charId, attackKey, side){
     <details><summary>自機 Rank補正</summary><p class="mini" data-rank-auto-note></p>
      <div class="damage-grid">${DAMAGE_RANK_FIELDS.filter(([key])=>!/Enemy|enemy|evadeRank|criEvadeRank|criDefRank/.test(key)).map(([key,label])=>damageField(key,label,0,-10,10,1)+damageField(key+"2",label+"Ⅱ",0,-10,10,1)).join("")}</div>
     </details>
+    <details><summary>自機 永続バフ／デバフ（手入力）</summary>
+     <p class="mini">通常Rankに加算。±11以上は1/3減衰（Rank1あたり0.1）。ターン経過・フルブレイクでは消えない。</p>
+     <div class="damage-grid">${DAMAGE_RANK_FIELDS.filter(([key])=>!/Enemy|enemy|evadeRank|criEvadeRank|criDefRank/.test(key)).map(([key,label])=>damageField("permanent_"+key, label.replace("自機 ","")+" 永続",0,-20,20,1)).join("")}</div>
+    </details>
     <details><summary>自機 結界異常・補正</summary><p class="mini" data-adjust-auto-note></p>
      <div class="damage-grid">${DAMAGE_ADJUSTMENTS.filter(([key])=>!["yangEnemyAbnormal","yinEnemyAbnormal","paralysis","yangEnemyDefBonus","yinEnemyDefBonus","damageCut"].includes(key)).map(([key,label,min,max,step])=>damageField(key,label,key==="currentHp" ? "" : 0,min,max,step)).join("")}</div>
     </details>
@@ -20071,14 +20251,33 @@ function openDamageCalculator(charId, attackKey, side){
    <div class="damage-side-block enemy-side">
     <h3>敵</h3>
     <div class="damage-grid">
-     ${damageField("enemyYang","敵 陽防",DAMAGE_INDEX_ENEMY_DEFENSE,1)}
-     ${damageField("enemyYin","敵 陰防",DAMAGE_INDEX_ENEMY_DEFENSE,1)}
+     <label>敵の人数
+      <select class="input" name="enemyCount">
+       <option value="1">1人</option>
+       <option value="2">2人</option>
+       <option value="3">3人</option>
+      </select>
+     </label>
+     <label class="damage-check" style="align-self:end"><input type="checkbox" name="enemyDebuffShared" checked>デバフ・Rankを全員共通</label>
+     <p class="mini" style="grid-column:1/-1;margin:0">共通ONのとき敵Rank補正は全員に適用。OFFにしても入力値は消えません。</p>
+     <div data-enemy-slots style="grid-column:1/-1"></div>
      <label style="grid-column:1 / -1">全バレットの属性相性<select class="input" name="affinity">${affinityOptions}</select></label>
      <label class="damage-check"><input type="checkbox" name="fullBreak">フルブレイク</label>
      <label class="damage-check"><input type="checkbox" name="ignoreEnemyDefense">敵の陽防・陰防を無視</label>
+     <label>全体攻撃耐性（段階）
+      <input class="input" type="number" name="enemyAoeResist" value="0" min="0" max="10" step="1" title="1段階あたり30%。全体被ダメ低下／単体被ダメ上昇">
+     </label>
+     <label>単体攻撃耐性（段階）
+      <input class="input" type="number" name="enemySingleResist" value="0" min="0" max="10" step="1" title="1段階あたり5%。単体被ダメ低下／全体被ダメ上昇">
+     </label>
+     <p class="mini" style="grid-column:1/-1;margin:0;color:#666;">攻撃耐性は貫通でも有効。フルブレイクで解除。防御バフではないため貫通弾でも無視不可。上限10段階。</p>
     </div>
     <details><summary>敵 Rank補正</summary>
      <div class="damage-grid">${DAMAGE_RANK_FIELDS.filter(([key])=>/Enemy|enemy|evadeRank|criEvadeRank|criDefRank/.test(key)).map(([key,label])=>damageField(key,label,0,-10,10,1)+damageField(key+"2",label+"Ⅱ",0,-10,10,1)).join("")}</div>
+    </details>
+    <details><summary>敵 永続バフ／デバフ（手入力）</summary>
+     <p class="mini">通常Rankに加算。陽防・陰防の永続デバフはフルブレイク中も有効（通常Rankは無効）。禁止解除スキルで消える点に注意。</p>
+     <div class="damage-grid">${DAMAGE_RANK_FIELDS.filter(([key])=>/Enemy|enemy|evadeRank|criEvadeRank|criDefRank/.test(key)).map(([key,label])=>damageField("permanent_"+key, label.replace("敵 ","")+" 永続",0,-20,20,1)).join("")}</div>
     </details>
     <details><summary>敵 結界異常・補正</summary>
      <div class="damage-grid">${DAMAGE_ADJUSTMENTS.filter(([key])=>["yangEnemyAbnormal","yinEnemyAbnormal","paralysis","yangEnemyDefBonus","yinEnemyDefBonus","damageCut"].includes(key)).map(([key,label,min,max,step])=>damageField(key,label,0,min,max,step)).join("")}</div>
@@ -20226,7 +20425,21 @@ function openDamageCalculator(charId, attackKey, side){
   const userEditedKeys = [...form.querySelectorAll("input[name][data-user-edit='1']")].filter(el=>!el.closest(".damage-bullet")).map(el=>el.name);
   const allySpecialFilter = (typeof collectAllySpecialFilterFromForm==="function") ? collectAllySpecialFilterFromForm(form) : [];
   // 1st pass: 自動分を集計（フォーム未同期）。他キャラのスキル・特殊スキルもここで集計しないと、フォームに同期されず最終計算に入らない
-  const probe = calculateSkillDamage(pack,configured,slots,{...context,userEditedKeys,manual:{...values, /* rank/bonus は0扱いしない */ },stats:{...(pack.statsUnknown?{}:pack.stats),...adjustedStats},affinity:values.affinity,attack,attackKey,effectsSynced:false,abilities:pack.abilities,allySkills,allySpecialFilter});
+  const specialSkillPriority = values.specialSkillPriority || "stack";
+  // 他キャラ蓄積用ステ上書き
+  try{
+   allySkills.forEach(it=>{
+    if(!it||!it.pack) return;
+    const pref = "allyStat_"+String(it.charId)+"_"+String(it.side||"before")+"_";
+    const st = Object.assign({}, it.pack.stats||{});
+    ["yangAtk","yinAtk","yangDef","yinDef","speed","hp"].forEach(k=>{
+     const v = damageNumber(values[pref+k]);
+     if(v !== null) st[k] = v;
+    });
+    it.pack = Object.assign({}, it.pack, { stats: st });
+   });
+  }catch(e){}
+  const probe = calculateSkillDamage(pack,configured,slots,{...context,userEditedKeys,manual:{...values, /* rank/bonus は0扱いしない */ },stats:{...(pack.statsUnknown?{}:pack.stats),...adjustedStats},affinity:values.affinity,attack,attackKey,effectsSynced:false,abilities:pack.abilities,allySkills,allySpecialFilter,specialSkillPriority});
   const forceSync = form.dataset.forceEffectSync === "1";
   form.dataset.forceEffectSync = "";
   syncDamageFormFields(form, probe, {force: forceSync, baseStats: pack.statsUnknown?{}:(pack.stats||{})});
@@ -20275,14 +20488,43 @@ function openDamageCalculator(charId, attackKey, side){
      });
    }catch(e){}
   // （allySpecialFilter は1回目の計算の前で取得済み）
-  const result = calculateSkillDamage(pack,configured,slots,{...context,userEditedKeys,manual:values,stats:syncedStats,affinity:values.affinity,attack,attackKey,effectsSynced:true,abilities:pack.abilities,allySkills,allySpecialFilter});
+  const result = calculateSkillDamage(pack,configured,slots,{...context,userEditedKeys,manual:values,stats:syncedStats,affinity:values.affinity,attack,attackKey,effectsSynced:true,abilities:pack.abilities,allySkills,allySpecialFilter,specialSkillPriority});
 
   preNote.textContent = result.hasPre ? "スペカ前効果：自動計算の対象" : "";
    const convNote = body.querySelector("[data-ability-conv-note]");
    if(convNote) convNote.textContent = (result.conversionNotes && result.conversionNotes.length) ? "能力・結界異常変換（Rankに自動反映）：" + result.conversionNotes.join(" ／ ") : "";
   missingNote.textContent = result.unsupported.length ? "未反映："+result.unsupported.join("、") : "";
-  output.textContent = result.complete ? "ダメージ期待値： "+damageDisplay(result.total)
-   : "計算できた弾の小計： "+damageDisplay(result.total)+"（未計算 "+result.missing+" 行）";
+  let multiNote = "";
+  try{
+   const ec = Math.max(1, Math.min(3, Number(values.enemyCount)||1));
+   if(ec > 1 && result.total > 0){
+    const weights = [];
+    for(let i=0;i<ec;i++){
+     const fr = damageNumber(values["enemyFocus_"+i]) ?? 0;
+     weights.push(focusWeight(fr));
+    }
+    const sumW = weights.reduce((a,b)=>a+b,0) || 1;
+    const isAoE = /全体/.test(String(attack?.range||"全体"));
+    const parts = [];
+    const baseY = damageNumber(values["enemyYang_0"]) ?? damageNumber(values.enemyYang) ?? 4000;
+    for(let i=0;i<ec;i++){
+     const y = damageNumber(values["enemyYang_"+i]) ?? baseY;
+     const defRatio = (y > 0 && baseY > 0) ? (baseY / y) : 1;
+     let dmg;
+     if(isAoE){
+      dmg = result.total * defRatio * (weights[i] / sumW);
+      parts.push("敵"+(i+1)+"："+damageDisplay(dmg)+"（"+Math.round(weights[i]/sumW*1000)/10+"%）");
+     }else{
+      dmg = result.total * defRatio;
+      parts.push("敵"+(i+1)+"へ："+damageDisplay(dmg));
+     }
+    }
+    multiNote = (isAoE ? "【全体攻撃・注目配分】" : "【単体・各敵を狙った場合】") + parts.join(" ／ ");
+   }
+  }catch(e){}
+  output.textContent = (result.complete ? "ダメージ期待値： "+damageDisplay(result.total)
+   : "計算できた弾の小計： "+damageDisplay(result.total)+"（未計算 "+result.missing+" 行）")
+   + (multiNote ? "\n"+multiNote : "");
   result.breakdown.forEach((row,i)=>{
    const el=bulletCards[i].querySelector("[data-bullet-damage]");
    el.textContent = row.state==="locked" ? "未解放" : row.state==="missing" ? "未入力・要確認："+row.absent.join("、")
@@ -20330,7 +20572,6 @@ function openDamageCalculator(charId, attackKey, side){
   if(t && t.matches && t.matches("[data-ally-ss]")){
    rebuildAllyCharList(form, c.id);
    form.dataset.forceEffectSync = "1";
-   form.querySelectorAll("input[name]").forEach(el=>{ el.removeAttribute("data-user-edit"); });
    refresh();
    return;
   }
@@ -20338,7 +20579,6 @@ function openDamageCalculator(charId, attackKey, side){
    const key = t.dataset.allyChar;
    form.querySelectorAll('[data-ally-skill][data-ally-char-ref="'+CSS.escape(key)+'"]').forEach(el=>{ el.checked = t.checked; });
    form.dataset.forceEffectSync = "1";
-   form.querySelectorAll("input[name]").forEach(el=>{ el.removeAttribute("data-user-edit"); });
    refresh();
    return;
   }
@@ -20350,23 +20590,29 @@ function openDamageCalculator(charId, attackKey, side){
     charBox.checked = all.every(el=>el.checked);
     charBox.indeterminate = !charBox.checked && all.some(el=>el.checked);
    }
+   // 手入力 Rank は維持。自動反映欄だけ再計算
    form.dataset.forceEffectSync = "1";
-   form.querySelectorAll("input[name]").forEach(el=>{ el.removeAttribute("data-user-edit"); });
    refresh();
    return;
   }
   if(t && t.matches && t.matches("[data-damage-skill]")){
    form.dataset.forceEffectSync = "1";
-   form.querySelectorAll("input[name]").forEach(el=>{ el.removeAttribute("data-user-edit"); });
    refresh();
    return;
   }
   if(t && (t.name==="boost" || t.name==="graze")){
    form.dataset.forceEffectSync = "1";
-   // ブースト/グレイズ変更時は能力バフ分のランクを再同期（手編集ランクは維持しない）
+   // 自動反映された Rank のみ再同期。純粋な手入力は維持
    form.querySelectorAll("input[name]").forEach(el=>{
-    if(el.name && /Rank/.test(el.name)) el.removeAttribute("data-user-edit");
+    if(el.name && /Rank/.test(el.name) && el.getAttribute("data-auto-managed")==="1")
+     el.removeAttribute("data-user-edit");
    });
+  }
+  if(t && t.name === "enemyCount"){
+   try{ renderEnemySlots(form); }catch(e){}
+  }
+  if(t && (t.matches && (t.matches("[data-ally-skill]") || t.matches("[data-ally-ss]")))){
+   try{ rebuildAllyStatsPanel(form, c && c.id); }catch(e){}
   }
   if(t && t.name){
    const auto = t.getAttribute("data-auto-val");
@@ -20377,6 +20623,8 @@ function openDamageCalculator(charId, attackKey, side){
   }
   refresh();
  };
+  try{ renderEnemySlots(form); }catch(e){}
+ try{ rebuildAllyStatsPanel(form, c && c.id); }catch(e){}
  form.addEventListener("input", onFormEdit);
  form.addEventListener("change", onFormEdit);
  refresh();
