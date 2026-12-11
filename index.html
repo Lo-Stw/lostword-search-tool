@@ -11324,8 +11324,19 @@ function renderRank2List(skill, container, d = getSpecialSkillData(skill), sourc
  }
  let html = "";
  d.list.forEach((item, idx)=>{
-  if(source && (!d.enabled || item.source !== source)) return;
-  const src = item.source === "ラストワード" ? "LASTWORD" : (item.source || "スキル");
+  if(source){
+   // source は「スキル1」など。汎用「スキル」もスキル1〜4にマッチさせる
+   const actLoc = (typeof SOURCE_TO_ACT_LOC !== "undefined" && SOURCE_TO_ACT_LOC[source])
+    ? SOURCE_TO_ACT_LOC[source]
+    : String(source).replace(/^スキル/,"skill").replace(/^スペルカード(\d)・効果/,"spell$1:").replace(/^LASTWORD・効果/,"lastWord:");
+   const itemSrc = item.source || "スキル";
+   const match = (typeof sourceMatchesActivationLocation === "function")
+    ? sourceMatchesActivationLocation(itemSrc, actLoc)
+    : (itemSrc === source || itemSrc === "スキル");
+   if(!match) return;
+   // スキル／スペカ側パネルでは enabled で隠さない（ここで編集してオンにできる）
+  }
+  const src = item.source === "ラストワード" ? "LASTWORD" : (item.source || source || "スキル");
   html += `
    <div class="rank-item" data-rank2-item="${idx}" style="border:1px solid #ddd; padding:8px; border-radius:6px; margin-bottom:6px; background:#fff;">
     <button type="button" class="btn-del" data-rank2-del="${idx}">削除</button>
@@ -11375,7 +11386,21 @@ function renderRank2List(skill, container, d = getSpecialSkillData(skill), sourc
  container.querySelectorAll("[data-rank2-field]").forEach(el=>{
   el.addEventListener(el.tagName === "SELECT" ? "change" : "input", ()=>{
    const idx = Number(el.dataset.rank2Idx);
+   if(!d.list[idx]) d.list[idx] = defaultRank2Item(skill, source || "スキル");
    d.list[idx][el.dataset.rank2Field] = el.value;
+   if(source && !d.list[idx].source) d.list[idx].source = source;
+   d.enabled = true;
+   try{
+    if(typeof specialData !== "undefined"){
+     specialData[skill] = d;
+     specialData[skill].enabled = true;
+    }
+    const pack = typeof activeCharExtraPack !== "undefined" ? (activeCharExtraPack || beforePack) : null;
+    if(pack){
+     if(!pack.specialSkills) pack.specialSkills = {};
+     pack.specialSkills[skill] = d;
+    }
+   }catch(e){}
    refreshPeers();
   });
  });
@@ -11398,13 +11423,17 @@ function renderRank2List(skill, container, d = getSpecialSkillData(skill), sourc
   };
  });
  container.querySelector("[data-rank2-add]").onclick = ()=>{
-  d.list.push(defaultRank2Item(skill, source || undefined));
-  const toggle = source && d === specialData[skill] && document.getElementById("ss-" + skill);
-  if(toggle && !d.enabled){
-   toggle.click();
-   return;
-  }
+  const item = defaultRank2Item(skill, source || "スキル");
+  if(source) item.source = source;
+  d.list.push(item);
   d.enabled = true;
+  if(typeof specialData !== "undefined"){
+   if(!specialData[skill]) specialData[skill] = d;
+   specialData[skill].enabled = true;
+   specialData[skill].list = d.list;
+  }
+  const toggle = document.getElementById("ss-" + skill);
+  if(toggle && !toggle.classList.contains("on")) toggle.classList.add("on");
   renderRank2List(skill, container, d, source);
   refreshPeers();
  };
@@ -12414,7 +12443,9 @@ function refreshBuffDebuffContainer(prefix) {
     html += renderBuffDebuffFields(prefix, obj, "ショット・スペカ全体のつよさ変化");
    }
    containerEl.innerHTML = html;
-   refreshSpellRank2Editors();
+   try{ if(typeof bindSpellShareCheckboxes === "function") bindSpellShareCheckboxes(containerEl); }catch(e){}
+   try{ if(typeof bindWikiPrePostImport === "function") bindWikiPrePostImport(containerEl); }catch(e){}
+   try{ refreshSpellRank2Editors(); }catch(e){}
    return;
   }
   containerEl.innerHTML = renderBuffDebuffFields(prefix, obj, "ショット・スペカ全体のつよさ変化");
@@ -12584,10 +12615,21 @@ function renderSupportEffectFields(prefix, obj, openState) {
  // openState 未指定時：前は開く／後は閉じる。再描画時は直前の開閉を維持
  const preOpen = openState ? !!openState.pre : false;
  const postOpen = openState ? !!openState.post : false;
+ const atkKey = prefix.startsWith("att-") ? prefix.slice(4) : "";
  return `
   <div class="mini">スペカ効果（発動前・発動後）</div>
   <div class="mini" style="margin-top:4px;color:#666;">追加効果％＝発生率（例：80 → ［追加効果80%で＋1］）。Wiki取込の「発生率n%で追加効果+1」行にも対応。空欄ならなし。</div>
   <div class="mini" style="margin:6px 0;color:#0056b3;">転生ありのとき、チェックした側の効果は前後で共通になります（片方だけ違う効果がある場合はチェックを外して個別入力）。</div>
+  ${atkKey ? `
+  <div class="box" style="margin:8px 0;padding:10px;border:1px solid rgba(0,86,179,.25);border-radius:10px;background:rgba(240,248,255,.7);">
+   <div class="mini" style="font-weight:700;margin-bottom:6px;color:#0056b3;">Wiki取込（発動前・発動後効果）</div>
+   <div class="mini" style="margin-bottom:6px;color:#666;line-height:1.45;">スキル取込と同じ要領で、「攻撃前効果」「攻撃後効果」見出し付きの文を貼り付け。見出しが無い場合は発動前として取り込みます。</div>
+   <textarea class="input" rows="5" data-wiki-prepost-paste="${esc(atkKey)}" style="width:100%;border-radius:10px;font-size:12px;line-height:1.45;resize:vertical;" placeholder="例：&#10;攻撃前効果&#10;味方全体の命中を2~3段階アップ(3T)&#10;相手単体に結界異常「毒霧」を2~3枚付与(3T)&#10;攻撃後効果&#10;自身の禁止状態、つよさ低下を1つ回復"></textarea>
+   <div class="row" style="gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap;">
+    <button type="button" class="btn-sm" data-wiki-prepost-import="${esc(atkKey)}" style="font-weight:700;">発動前・後効果を取り込む</button>
+    <span class="mini" data-wiki-prepost-status="${esc(atkKey)}" style="color:#666;"></span>
+   </div>
+  </div>` : ""}
   <details class="spell-effect-acc" data-spell-phase="pre"${preOpen ? " open" : ""}>
    <summary>▼ 発動前効果</summary>
    <label class="mini" style="display:flex;align-items:center;gap:6px;margin:6px 0;"><input type="checkbox" data-share-spell="${prefix}" data-share-phase="pre" ${sharePre?"checked":""}> 転生前後で共通（発動前）</label>
@@ -12599,6 +12641,54 @@ function renderSupportEffectFields(prefix, obj, openState) {
    <div class="spell-effect-body">${renderSupportEffectBlock(prefix, "post", "発動後効果", "#5c4a7a")}</div>
   </details>
 `;
+}
+function bindWikiPrePostImport(root){
+ const scope = root || document;
+ scope.querySelectorAll("[data-wiki-prepost-import]").forEach(btn=>{
+  if(btn.dataset.bound) return;
+  btn.dataset.bound = "1";
+  btn.addEventListener("click", ()=>{
+   const key = btn.getAttribute("data-wiki-prepost-import");
+   const ta = scope.querySelector(`[data-wiki-prepost-paste="${CSS.escape(key)}"]`)
+     || document.querySelector(`[data-wiki-prepost-paste="${CSS.escape(key)}"]`);
+   const st = scope.querySelector(`[data-wiki-prepost-status="${CSS.escape(key)}"]`)
+     || document.querySelector(`[data-wiki-prepost-status="${CSS.escape(key)}"]`);
+   const r = importWikiIntoAttackPrePost(key, ta ? ta.value : "");
+   if(r && r.ok){
+    if(st) st.textContent = "取込完了: 前"+r.preCount+"件 / 後"+r.postCount+"件"+(r.unparsed?"／未解析"+r.unparsed:"");
+    if(ta) ta.value = "";
+    // 再描画
+    try{
+     const box = document.getElementById("stats-"+key) || document.querySelector(`[data-attack-key="${key}"]`);
+     // refreshBuffDebuffContainer / reload attack editor
+     if(typeof refreshBuffDebuffContainer === "function") refreshBuffDebuffContainer("att-"+key);
+     else if(typeof renderAttackEditor === "function") renderAttackEditor(key);
+     else if(typeof fillAttackForm === "function") fillAttackForm(key);
+     // generic: re-render support fields if present
+     const mount = document.querySelector(`[data-spell-effects="${key}"]`) || document.getElementById("spell-effects-"+key);
+     if(mount && typeof renderSupportEffectFields === "function"){
+      const a = attackData[key];
+      mount.innerHTML = renderSupportEffectFields("att-"+key, a);
+      bindSpellShareCheckboxes(mount);
+      bindWikiPrePostImport(mount);
+      try{ if(typeof refreshSpellRank2Editors === "function") refreshSpellRank2Editors(); }catch(e){}
+     }else{
+      // fallback: click open attack or rebuild all
+      try{
+       const a = attackData[key];
+       document.querySelectorAll(`[data-attack-editor="${key}"], #attack-editor-${key}`).forEach(el=>{
+        // ignore
+       });
+      }catch(e){}
+      alert("取り込みました（発動前 "+r.preCount+" / 発動後 "+r.postCount+"）。表示が変わらない場合は攻撃欄を開き直してください。");
+     }
+    }catch(e){
+     console.warn(e);
+     alert("取り込みました（発動前 "+r.preCount+" / 発動後 "+r.postCount+"）");
+    }
+   }
+  });
+ });
 }
 function bindSpellShareCheckboxes(root){
  const scope = root || document;
@@ -14727,24 +14817,76 @@ function wikiParsePrePostEffectLine(line, bag){
 }
 
 /** 攻撃テキストから攻撃前/後効果を抽出して preEffects/postEffects に入れる */
-function wikiImportPrePostEffects(a, raw){
+function wikiImportPrePostEffects(a, raw, options){
+ const opts = options || {};
  ensureSupportEffects(a);
- a.preEffects = createEmptyEffectBag();
- a.postEffects = createEmptyEffectBag();
- const lines = String(raw||"").split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
- let mode = ""; // pre | post | ""
+ if(!opts.merge){
+  a.preEffects = createEmptyEffectBag();
+  a.postEffects = createEmptyEffectBag();
+ }
+ const lines = String(raw||"")
+  .replace(/\t+/g, "\n")
+  .split(/\r?\n/)
+  .map(x=>x.trim())
+  .filter(Boolean);
+ let mode = opts.defaultMode || ""; // pre | post | ""
+ let preCount = 0, postCount = 0, unparsed = 0;
  for(const line of lines){
-  if(/攻撃前効果/.test(line)){ mode = "pre"; continue; }
-  if(/攻撃後効果/.test(line)){ mode = "post"; continue; }
+  if(/攻撃前効果|発動前効果/.test(line) && !/攻撃後|発動後/.test(line)){ mode = "pre"; continue; }
+  if(/攻撃後効果|発動後効果/.test(line) && !/攻撃前|発動前/.test(line)){ mode = "post"; continue; }
   if(/レベル別性能|追加\s*累計|^P\b/.test(line) && /属性|弾幕/.test(line)){ mode = ""; continue; }
   if(/レベル別性能/.test(line)){ mode = ""; continue; }
-  // バレット表っぽい行が来たら終了
   if(mode && /^[0-3]\b/.test(line) && /属性|\.jpg|陽気|陰気/.test(line)){ mode = ""; continue; }
-  if(!mode) continue;
+  if(/^(?:\(?\s*)?(?:スペカレベル依存|変動なし)\s*\)?$/.test(line)) continue;
+  if(!mode){
+   if(/^[・･]/.test(line) || /段階|付与|回復|上昇|増加|解除|アップ|ダウン/.test(line)) mode = "pre";
+   else continue;
+  }
   const bag = mode === "pre" ? a.preEffects : a.postEffects;
-  wikiParsePrePostEffectLine(line, bag);
+  const ok = wikiParsePrePostEffectLine(line, bag);
+  if(ok){
+   if(mode === "pre") preCount++; else postCount++;
+  }else if(/^[・･]/.test(line) || /段階|付与|回復|上昇/.test(line)){
+   unparsed++;
+  }
  }
+ return { preCount, postCount, unparsed };
 }
+
+/** Wiki文を指定攻撃の発動前/後効果へ取り込む（スキル取込と同系統） */
+function importWikiIntoAttackPrePost(attackKey, text){
+ if(!attackKey || !attackData || !attackData[attackKey]){
+  alert("取込先の攻撃がありません。");
+  return { ok:false };
+ }
+ const raw = String(text||"").trim();
+ if(!raw){ alert("テキストが空です。"); return { ok:false }; }
+ const a = attackData[attackKey];
+ const r = wikiImportPrePostEffects(a, raw, { merge:false });
+ try{
+  const pack = activeCharExtraPack || beforePack;
+  if(pack){
+   if(!pack.attacks) pack.attacks = {};
+   pack.attacks[attackKey] = a;
+   if(typeof migrateRank2FromEffectBags === "function") migrateRank2FromEffectBags(pack);
+  }
+ }catch(e){}
+ try{
+  if(rebirthEnabled && beforePack && afterPack){
+   const other = editVariant === "after" ? beforePack : afterPack;
+   if(other){
+    if(!other.attacks) other.attacks = {};
+    if(!other.attacks[attackKey]) other.attacks[attackKey] = JSON.parse(JSON.stringify(a));
+    else{
+     other.attacks[attackKey].preEffects = JSON.parse(JSON.stringify(a.preEffects || createEmptyEffectBag()));
+     other.attacks[attackKey].postEffects = JSON.parse(JSON.stringify(a.postEffects || createEmptyEffectBag()));
+    }
+   }
+  }
+ }catch(e){}
+ return { ok:true, preCount:r.preCount||0, postCount:r.postCount||0, unparsed:r.unparsed||0 };
+}
+
 
 function importWikiPaste(text){
  const raw = String(text||"");
@@ -19319,12 +19461,26 @@ function calculateSkillDamage(pack, rows, slots, context){
  }
  const configured = rows.map(b=>{
   const manualAffinity = b.bulletAffinity === "manual";
-  const affinity=weakness.has(b.attr) ? "good" : b.bulletAffinity && b.bulletAffinity!=="inherit" ? b.bulletAffinity : context.affinity;
-  const ability={...pack.abilities?.damageUp};
+  // 弱点付与 > 弾ごとの指定 > 属性ごとマップ > 全体affinity
+  let affinity;
+  if(weakness.has(b.attr)) affinity = "good";
+  else if(b.bulletAffinity && b.bulletAffinity!=="inherit") affinity = b.bulletAffinity;
+  else affinity = resolveBulletAffinity(b.attr, context.affinity || "good", context.attrAffinityMap, context.affinityMode || "bulk");
+  const ability={...(pack.abilities?.damageUp || {})};
+  // 数値化（文字列%"50"でも可）
+  if(ability.good != null && ability.good !== "") ability.good = damageNumber(ability.good) ?? ability.good;
+  if(ability.bad != null && ability.bad !== "") ability.bad = damageNumber(ability.bad) ?? ability.bad;
   const conditional=affinity==="good" ? "有利属性ダメージアップ" : affinity==="bad" ? "不利属性ダメージアップ" : "";
-  if(conditional) ability[affinity]=(damageNumber(ability[affinity]) || 0)+pct(conditional,conditional);
+  if(conditional){
+   const add = pct(conditional, conditional) || 0;
+   ability[affinity] = (damageNumber(ability[affinity]) || 0) + add;
+  }
   const attr=pct("属性強化",b.attr), type=pct("弾強化",b.bulletType);
-  return {...b,element:manualAffinity && !weakness.has(b.attr) ? b.element : damageAffinityMultiplier(affinity,ability),
+  // 手動で element を直している場合のみ上書きしない
+  const element = (manualAffinity && !weakness.has(b.attr) && b.element != null)
+   ? b.element
+   : damageAffinityMultiplier(affinity, ability, b.attr);
+  return {...b, element, _resolvedAffinity: affinity,
    story:context.manual ? ((1+((b.storyAttr || 0)+attr)/100)*(1+((b.storyType || 0)+type)/100)-1)*100 : b.story,
    bonus:context.manual ? b.bonus : attr+type,
    skillMultiplier: context.effectsSynced ? 1 : multiplier("ダメージ")*(1+accumulated/100)};
@@ -19552,11 +19708,13 @@ function getResultAttacks(view, attackFilterOn){
 }
 // 表示・並べ替え・プレビューで同じ固定条件を使う。
 function getBaselineDamageIndex(attack, view, affinity = "good", withKiller = false){
- if(attack.range === "補助" || view.statsUnknown) return null;
+ if(attack.range === "補助") return null;
  const rows = damageRows(attack);
  if(!rows.length) return null;
+ // 転生後ステ不明でも、表示用に転生前ステが入っていれば計算する（一律データ不足にしない）
  const stats = view.stats || {};
- const level = view.rebirth && view.side === "after" ? 140 : 100;
+ // 転生後かつステ確定時のみ Lv140。不明時は転生前ステ基準なので Lv100
+ const level = (view.rebirth && view.side === "after" && !view.statsUnknown) ? 140 : 100;
  const spellCorrection = damageAttackLevelMultiplier(DAMAGE_BASIC.attackLevel);
  let total = 0;
  for(const b of rows){
@@ -19659,11 +19817,38 @@ function isNeutralAttr(attr){
  return a === "無";
 }
 function damageAffinityMultiplier(affinity, ability, attr){
+ // 無属性弾は有利/不利の対象外（常に等倍、能力の有利/不利アップも乗らない）
  if(isNeutralAttr(attr)) return 1;
-
- const base = DAMAGE_AFFINITY[affinity]?.multiplier ?? 1;
- const bonus = affinity === "good" || affinity === "bad" ? damageNumber(ability?.[affinity]) ?? 0 : 0;
+ const key = affinity === "good" || affinity === "bad" ? affinity : "neutral";
+ const base = DAMAGE_AFFINITY[key]?.multiplier ?? 1;
+ // ability: { good, bad } … 能力の与ダメアップ% ＋ 特殊スキル合算分
+ let bonus = 0;
+ if(key === "good" || key === "bad"){
+  bonus = damageNumber(ability?.[key]) ?? 0;
+  // 別名キーゆれ（legacy）
+  if(!bonus) bonus = damageNumber(ability?.[key === "good" ? "有利" : "不利"]) ?? 0;
+ }
  return base * (1 + bonus / 100);
+}
+/** 攻撃内の属性一覧（無属性以外も返す。空は属性未設定） */
+function attackAttrList(attack){
+ const rows = typeof damageRows === "function" ? damageRows(attack) : (attack?.bullets || []);
+ const set = new Set();
+ rows.forEach(b=>{
+  if(!b) return;
+  const a = String(b.attr || "").trim();
+  if(a) set.add(a);
+ });
+ return [...set];
+}
+/** 属性ごとの相性マップから、その弾の affinity を決定 */
+function resolveBulletAffinity(attr, globalAffinity, attrMap, mode){
+ if(isNeutralAttr(attr)) return "neutral";
+ if(mode === "perAttr" && attrMap && typeof attrMap === "object"){
+  const v = attrMap[attr];
+  if(v === "good" || v === "bad" || v === "neutral") return v;
+ }
+ return globalAffinity || "good";
 }
 
 
@@ -20018,6 +20203,38 @@ function focusWeight(rank){
  return Math.pow(1 / (1 + Math.abs(r) * 0.3), 1.5);
 }
 /** 敵スロットUI（1〜3） */
+
+function rebuildAttrAffinityList(form, attack){
+ if(!form) return;
+ const list = form.querySelector("[data-attr-affinity-list]");
+ const bulk = form.querySelector("[data-affinity-bulk]");
+ const per = form.querySelector("[data-affinity-per]");
+ const modeEl = formNamedElement(form, "affinityMode");
+ const mode = modeEl ? modeEl.value : "bulk";
+ if(bulk) bulk.classList.toggle("hidden", mode === "perAttr");
+ if(per) per.classList.toggle("hidden", mode !== "perAttr");
+ if(!list || mode !== "perAttr") return;
+ const attrs = attackAttrList(attack).filter(a=>!isNeutralAttr(a));
+ if(!attrs.length){
+  list.innerHTML = '<span class="mini" style="color:#666;">この攻撃に有利/不利対象の属性がありません（無属性のみ等）</span>';
+  return;
+ }
+ const prev = {};
+ list.querySelectorAll("select[name^=attrAff_]").forEach(el=>{ prev[el.name] = el.value; });
+ const globalAff = formNamedElement(form,"affinity")?.value || "good";
+ list.innerHTML = attrs.map(a=>{
+  const name = "attrAff_"+a;
+  const cur = prev[name] || globalAff;
+  return `<label>${esc(a)}属性
+   <select class="input" name="${esc(name)}">
+    <option value="good" ${cur==="good"?"selected":""}>有利</option>
+    <option value="neutral" ${cur==="neutral"?"selected":""}>等倍</option>
+    <option value="bad" ${cur==="bad"?"selected":""}>不利</option>
+   </select>
+  </label>`;
+ }).join("");
+}
+
 function renderEnemySlots(form){
  if(!form) return;
  const box = form.querySelector("[data-enemy-slots]");
@@ -20261,7 +20478,25 @@ function openDamageCalculator(charId, attackKey, side){
      <label class="damage-check" style="align-self:end"><input type="checkbox" name="enemyDebuffShared" checked>デバフ・Rankを全員共通</label>
      <p class="mini" style="grid-column:1/-1;margin:0">共通ONのとき敵Rank補正は全員に適用。OFFにしても入力値は消えません。</p>
      <div data-enemy-slots style="grid-column:1/-1"></div>
-     <label style="grid-column:1 / -1">全バレットの属性相性<select class="input" name="affinity">${affinityOptions}</select></label>
+     <label style="grid-column:1 / -1">属性相性モード
+      <select class="input" name="affinityMode">
+       <option value="bulk">一括（全属性まとめて）</option>
+       <option value="perAttr">属性ごと</option>
+      </select>
+     </label>
+     <label style="grid-column:1 / -1" data-affinity-bulk>全バレットの属性相性
+      <select class="input" name="affinity">${affinityOptions}</select>
+     </label>
+     <div style="grid-column:1 / -1" data-affinity-per class="hidden">
+      <div class="mini" style="font-weight:700;margin-bottom:4px;">属性ごとの相性（ショット・スペカ内の属性）</div>
+      <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:6px;">
+       <button type="button" class="btn-sm" data-attr-aff-preset="good">すべて有利</button>
+       <button type="button" class="btn-sm" data-attr-aff-preset="bad">すべて不利</button>
+       <button type="button" class="btn-sm" data-attr-aff-preset="neutral">すべて等倍</button>
+      </div>
+      <div data-attr-affinity-list class="damage-grid"></div>
+      <p class="mini" style="margin:4px 0 0;color:#666;">無属性弾は常に等倍（有利・不利の対象外）。能力の有利/不利ダメアップは対応する相性のときだけ乗算されます。</p>
+     </div>
      <label class="damage-check"><input type="checkbox" name="fullBreak">フルブレイク</label>
      <label class="damage-check"><input type="checkbox" name="ignoreEnemyDefense">敵の陽防・陰防を無視</label>
      <label>全体攻撃耐性（段階）
@@ -20461,7 +20696,14 @@ function openDamageCalculator(charId, attackKey, side){
     it.pack = Object.assign({}, it.pack, { stats: st });
    });
   }catch(e){}
-  const probe = calculateSkillDamage(pack,configured,slots,{...context,userEditedKeys,manual:{...values, /* rank/bonus は0扱いしない */ },stats:{...(pack.statsUnknown?{}:pack.stats),...adjustedStats},affinity:values.affinity,attack,attackKey,effectsSynced:false,abilities:pack.abilities,allySkills,allySpecialFilter,specialSkillPriority});
+  const probe = calculateSkillDamage(pack,configured,slots,{...context,userEditedKeys,manual:{...values, /* rank/bonus は0扱いしない */ },stats:{...(pack.statsUnknown?{}:pack.stats),...adjustedStats},affinity:values.affinity,affinityMode:values.affinityMode||"bulk",attrAffinityMap:(()=>{
+   const map={};
+   Object.keys(values).forEach(k=>{
+    const m = /^attrAff_(.+)$/.exec(k);
+    if(m && values[k]) map[m[1]] = values[k];
+   });
+   return map;
+  })(),attack,attackKey,effectsSynced:false,abilities:pack.abilities,allySkills,allySpecialFilter,specialSkillPriority});
   const forceSync = form.dataset.forceEffectSync === "1";
   form.dataset.forceEffectSync = "";
   syncDamageFormFields(form, probe, {force: forceSync, baseStats: pack.statsUnknown?{}:(pack.stats||{})});
@@ -20510,7 +20752,14 @@ function openDamageCalculator(charId, attackKey, side){
      });
    }catch(e){}
   // （allySpecialFilter は1回目の計算の前で取得済み）
-  const result = calculateSkillDamage(pack,configured,slots,{...context,userEditedKeys,manual:values,stats:syncedStats,affinity:values.affinity,attack,attackKey,effectsSynced:true,abilities:pack.abilities,allySkills,allySpecialFilter,specialSkillPriority});
+  const result = calculateSkillDamage(pack,configured,slots,{...context,userEditedKeys,manual:values,stats:syncedStats,affinity:values.affinity,affinityMode:values.affinityMode||"bulk",attrAffinityMap:(()=>{
+   const map={};
+   Object.keys(values).forEach(k=>{
+    const m = /^attrAff_(.+)$/.exec(k);
+    if(m && values[k]) map[m[1]] = values[k];
+   });
+   return map;
+  })(),attack,attackKey,effectsSynced:true,abilities:pack.abilities,allySkills,allySpecialFilter,specialSkillPriority});
 
   preNote.textContent = result.hasPre ? "スペカ前効果：自動計算の対象" : "";
    const convNote = body.querySelector("[data-ability-conv-note]");
@@ -20555,6 +20804,13 @@ function openDamageCalculator(charId, attackKey, side){
   });
  };
   form.addEventListener("click",ev=>{
+  const attrAffPreset = ev.target.closest("[data-attr-aff-preset]");
+  if(attrAffPreset){
+   const v = attrAffPreset.getAttribute("data-attr-aff-preset");
+   form.querySelectorAll("select[name^=attrAff_]").forEach(el=>{ el.value = v; });
+   refresh();
+   return;
+  }
   const rankPreset = ev.target.closest("[data-rank-preset]");
   const killerPreset = ev.target.closest("[data-killer-preset]");
   if(rankPreset){
@@ -20633,6 +20889,13 @@ function openDamageCalculator(charId, attackKey, side){
   if(t && t.name === "enemyCount"){
    try{ renderEnemySlots(form); }catch(e){}
   }
+  if(t && t.name === "affinityMode"){
+   try{ rebuildAttrAffinityList(form, attack); }catch(e){}
+  }
+  if(t && t.matches && t.matches("[data-attr-aff-preset]")){
+   const v = t.getAttribute("data-attr-aff-preset");
+   form.querySelectorAll("select[name^=attrAff_]").forEach(el=>{ el.value = v; });
+  }
   if(t && (t.matches && (t.matches("[data-ally-skill]") || t.matches("[data-ally-ss]")))){
    try{ rebuildAllyStatsPanel(form, c && c.id); }catch(e){}
   }
@@ -20646,6 +20909,7 @@ function openDamageCalculator(charId, attackKey, side){
   refresh();
  };
   try{ renderEnemySlots(form); }catch(e){}
+ try{ rebuildAttrAffinityList(form, attack); }catch(e){}
  try{ rebuildAllyStatsPanel(form, c && c.id); }catch(e){}
  form.addEventListener("input", onFormEdit);
  form.addEventListener("change", onFormEdit);
@@ -23738,7 +24002,14 @@ function fillBgmSkillsTraitsForm(pack){
   });
   skBox.oninput = skBox.onchange = updateSkillPreviews;
  }
-   try{ if(typeof refreshSpellRank2Editors === "function") refreshSpellRank2Editors(); }catch(e){}
+ try{
+  if(pack && pack.specialSkills){
+   ["RANKⅡバフ","RANKⅡデバフ"].forEach(k=>{
+    if(pack.specialSkills[k]) specialData[k] = pack.specialSkills[k];
+   });
+  }
+  if(typeof refreshSpellRank2Editors === "function") refreshSpellRank2Editors();
+ }catch(e){}
  const trBox = document.getElementById("charTraitsEditor");
  if(trBox){
   const openTraits = new Set([...trBox.querySelectorAll("details[data-trait-entry]")].filter(el=>el.open).map(el=>Number(el.dataset.traitEntry)));
