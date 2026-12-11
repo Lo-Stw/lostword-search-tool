@@ -20377,18 +20377,40 @@ function openDamageCalculator(charId, attackKey, side){
   });
    const ignoreEnemyDefense = !!(formNamedElement(form,"ignoreEnemyDefense")||{}).checked;
    for(const key of ["enemyYang","enemyYin"]) formNamedElements(form,key).forEach(el=>{ el.disabled = ignoreEnemyDefense; });
-  if([...form.querySelectorAll("input")].some(el=>!el.validity.valid)){
-   output.textContent="入力値の範囲を確認してください。";
+  // hidden / 空の number はブラウザによって invalid になることがあるので、表示中かつ値ありのみ検査
+  const bad = [...form.querySelectorAll("input")].find(el=>{
+   if(el.disabled || el.type === "hidden") return false;
+   if(el.type === "checkbox" || el.type === "radio") return false;
+   if(el.value === "" || el.value == null) return false; // 空はデフォルト補完
+   return !el.validity.valid;
+  });
+  if(bad){
+   output.textContent="入力値の範囲を確認してください（"+((bad.name||bad.getAttribute("name"))||"項目")+"）。";
    bulletCards.forEach(card=>{card.querySelector("[data-bullet-damage]").textContent="";});
    return;
   }
   const values = Object.fromEntries(controls.map(el=>[el.name,read(el)]));
+  // 敵スロット → 従来キーへ（空の hidden で null にならないように）
+  try{
+   if(values.enemyYang == null && values.enemyYang_0 != null) values.enemyYang = values.enemyYang_0;
+   if(values.enemyYin == null && values.enemyYin_0 != null) values.enemyYin = values.enemyYin_0;
+   const hy = formNamedElement(form,"enemyYang");
+   const hx = formNamedElement(form,"enemyYin");
+   const y0 = formNamedElement(form,"enemyYang_0");
+   const x0 = formNamedElement(form,"enemyYin_0");
+   if(hy && y0 && (hy.value === "" || hy.value == null) && y0.value !== "") hy.value = y0.value;
+   if(hx && x0 && (hx.value === "" || hx.value == null) && x0.value !== "") hx.value = x0.value;
+   if(values.enemyYang == null && hy && hy.value !== "") values.enemyYang = damageNumber(hy.value);
+   if(values.enemyYin == null && hx && hx.value !== "") values.enemyYin = damageNumber(hx.value);
+  }catch(e){}
+  // 基本条件の欠落はデフォルトで補完（以前のように無入力でも計算できるように）
   for(const key of Object.keys(DAMAGE_BASIC)){
-    const field=formNamedElement(form,key);
-    if(values[key] == null && field && !field.disabled){
-    output.textContent="基本条件の未入力項目を埋めてください。";
-    bulletCards.forEach(card=>{card.querySelector("[data-bullet-damage]").textContent="";});
-    return;
+   if(values[key] == null || values[key] === ""){
+    values[key] = DAMAGE_BASIC[key];
+    const field = formNamedElement(form, key);
+    if(field && !field.disabled && (field.value === "" || field.value == null)){
+     try{ field.value = DAMAGE_BASIC[key]; }catch(e){}
+    }
    }
   }
   const configured = bulletCards.map((card,i)=>({...rows[i],...Object.fromEntries([...card.querySelectorAll("input[name],select[name]")].map(el=>[el.name,read(el)]))}));
