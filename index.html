@@ -19231,7 +19231,13 @@ function calculateSkillDamage(pack, rows, slots, context){
       const key=name+":"+from+":"+to;
       const previous=transfers.get(key);
       const addVal = value*n/100;
-      transfers.set(key,{to,value:Math.max(previous?.value ?? 0, addVal)});
+      const useVal = Math.max(previous?.value ?? 0, addVal);
+      transfers.set(key,{to,value:useVal, from, fromStat:row.fromStat, toStat:row.toStat, ratio:n, base:value, skill:name});
+      const fromLab = row.fromStat || from;
+      const toLab = row.toStat || to;
+      const addDisp = (typeof damageCleanNumber === "function") ? damageCleanNumber(useVal) : useVal;
+      const baseDisp = (typeof damageCleanNumber === "function") ? damageCleanNumber(value) : value;
+      breakdownPush(srcName, name+"："+fromLab+" "+baseDisp+" × "+n+"% → "+toLab+" に +"+addDisp);
      }
      if(name==="逆相"){
       const n=read(row.downRatio,label+"の低下率");
@@ -19712,6 +19718,7 @@ function getBaselineDamageIndex(attack, view, affinity = "good", withKiller = fa
  const rows = damageRows(attack);
  if(!rows.length) return null;
  // 転生後ステ不明でも、表示用に転生前ステが入っていれば計算する（一律データ不足にしない）
+ // 硬質→同属性の防（鏡面時は反対側）、斬裂→速力。いずれもキャラの stats を参照
  const stats = view.stats || {};
  // 転生後かつステ確定時のみ Lv140。不明時は転生前ステ基準なので Lv100
  const level = (view.rebirth && view.side === "after" && !view.statsUnknown) ? 140 : 100;
@@ -19720,11 +19727,18 @@ function getBaselineDamageIndex(attack, view, affinity = "good", withKiller = fa
  for(const b of rows){
   if(!["陽気","陰気"].includes(b.kind)) return null;
   const side = b.kind === "陰気" ? "yin" : "yang";
+  // 鏡面弾：攻の陰陽に対し反対側の防を参照（詳細計算に合わせる）
+  const defSide = b.mirror ? (side === "yin" ? "yang" : "yin") : side;
   const atk = damageNumber(stats[side+"Atk"]);
   const speed = b.sharp > 0 ? damageNumber(stats.speed) : 0;
-  const defense = b.hard > 0 ? damageNumber(stats[side+"Def"]) : 0;
-  if([atk,speed,defense,b.power,b.count,b.critical,b.sharp,b.hard].some(v=>v === null || v < 0)) return null;
-  const boostedAttack = atk*4 + speed*4*b.sharp/100 + defense*4*b.hard/100;
+  const defense = b.hard > 0 ? damageNumber(stats[defSide+"Def"]) : 0;
+  // 硬質/斬裂の倍率が取れない（null）ときだけデータ不足。0%は「無し」としてOK
+  if(atk == null || atk < 0) return null;
+  if(b.sharp > 0 && (speed == null || speed < 0)) return null;
+  if(b.hard > 0 && (defense == null || defense < 0)) return null;
+  if([b.power,b.count,b.critical,b.sharp,b.hard].some(v=>v === null || v < 0)) return null;
+  // 全Rank+10想定で×4。硬質=防×倍率%、斬裂=速×倍率% を攻撃力に上乗せ
+  const boostedAttack = atk*4 + (b.sharp > 0 ? speed*4*b.sharp/100 : 0) + (b.hard > 0 ? defense*4*b.hard/100 : 0);
   // 特攻有：特攻弾は確定CRI。特攻弾が1つも無い場合は全弾確定CRI（ユーザー操作の反映を優先）
   const anyKiller = rows.some(x=>x && x.killer);
   const forceCri = !!(withKiller && (b.killer || !anyKiller));
