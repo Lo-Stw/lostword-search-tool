@@ -19268,17 +19268,31 @@ function calculateSkillDamage(pack, rows, slots, context){
       fieldSlot=slot;
      }
     }else if(name === "弱点付与"){
-     if(row.attr) weakness.add(row.attr); else missing.add(label);
+     if(row.attr){
+      weakness.add(row.attr);
+      breakdownPush(srcName, "弱点付与："+row.attr+"属性を弱点化");
+     }else missing.add(label);
     }else if(["属性強化","弾強化","有利属性ダメージアップ","不利属性ダメージアップ"].includes(name)){
      const key = name === "属性強化" ? row.attr : name === "弾強化" ? row.bullet : name;
      const n=read(row.ratio,label);
-     if(key && n !== null && own(row.target)) keep(name,key,n);
-     else if(!key) missing.add(label);
+     if(key && n !== null && own(row.target)){
+      keep(name,key,n);
+      let line = "";
+      if(name === "属性強化") line = key+"属性強化 +"+damageCleanNumber(n)+"%";
+      else if(name === "弾強化") line = key+"弾強化 +"+damageCleanNumber(n)+"%";
+      else line = name+" +"+damageCleanNumber(n)+"%";
+      breakdownPush(srcName, line);
+     }else if(!key) missing.add(label);
     }else if(name === "共鳴" || name === "団結"){
      if(row.stat === "霊力") continue;
      const n=read(row.value ?? row.per,label);
      if(!row.stat) missing.add(label);
-     else if(n !== null && own(row.target)) keep(name,row.stat,n*(name === "共鳴" ? (context.front||0) : (context.yukkuri||0)));
+     else if(n !== null && own(row.target)){
+      const cnt = name === "共鳴" ? (context.front||0) : (context.yukkuri||0);
+      const total = n*cnt;
+      keep(name,row.stat,total);
+      breakdownPush(srcName, name+"："+row.stat+" +"+damageCleanNumber(n)+"%×"+cnt+" = +"+damageCleanNumber(total)+"%");
+     }
     }else if(name === "響奏"){
      if(row.stat === "霊力") continue;
      const n=read(row.value ?? row.per,label);
@@ -19286,19 +19300,33 @@ function calculateSkillDamage(pack, rows, slots, context){
      if(!row.stat) missing.add(label);
      else if(n !== null && own(row.target)){
       const sign = /ダウン|低下|減/.test(String(row.dir||"")) ? -1 : 1;
-      keep(name, row.stat, sign * n * styles);
+      const total = sign * n * styles;
+      keep(name, row.stat, total);
+      const dirLab = sign < 0 ? "ダウン" : "アップ";
+      breakdownPush(srcName, "響奏："+row.stat+" "+dirLab+" "+damageCleanNumber(n)+"%×式"+styles+"種 = "+(sign<0?"":"+")+damageCleanNumber(total)+"%");
      }
     }else if(name === "ゾーン" || name === "バディコネクト"){
      const fixed=damageNumber(row.fixed ?? row.ratio);
      const per=damageNumber(row.per ?? row.value);
      const count=name==="ゾーン" ? (context.live||0) : row.countKind==="ゆっくり・バディガ" ? (context.buddy||0) : (context.teamYukkuri||0);
      if(!row.stat || (fixed===null && per===null)) missing.add(label);
-     else if(own(row.target) && row.stat !== "霊力") keep(name,row.stat,(fixed ?? 0)+(per ?? 0)*count);
+     else if(own(row.target) && row.stat !== "霊力"){
+      const total = (fixed ?? 0)+(per ?? 0)*count;
+      keep(name,row.stat,total);
+      const parts = [];
+      if(fixed) parts.push("固定"+damageCleanNumber(fixed)+"%");
+      if(per) parts.push(damageCleanNumber(per)+"%×"+count);
+      breakdownPush(srcName, name+"："+row.stat+" +"+(parts.join("+")||"0")+" = +"+damageCleanNumber(total)+"%");
+     }
     }else if(name === "畜力" || name === "蓄力"){
      const resource = {"体力畜力":context.hp/100,"結界畜力":context.barriers,"霊力畜力":context.spirit}[row.kind];
      const n=read(row.ratio,label);
      if(resource === undefined) missing.add(label);
-     else if(n !== null && own(row.target)) keep("蓄力",row.kind,n*resource);
+     else if(n !== null && own(row.target)){
+      const total = n*resource;
+      keep("蓄力",row.kind,total);
+      breakdownPush(srcName, (row.kind||"蓄力")+" +"+damageCleanNumber(n)+"%×資源"+damageCleanNumber(resource)+" = +"+damageCleanNumber(total)+"%");
+     }
     }else if(name === "蓄積" || name === "逆相"){
      const from=SKILL_DAMAGE_STATS[row.fromStat], to=SKILL_DAMAGE_STATS[row.toStat];
      const value=read(baseStats[from],label+"の参照元");
