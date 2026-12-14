@@ -4548,7 +4548,7 @@ const AB_CONV_KINDS=["攻Rank上昇","防Rank上昇","速Rank上昇","霊力上�
 const AB_IMM_KINDS=["効果無効","無効（かからない）","反射"];
 const REBIRTH_FILTERS=["実装済","未実装"];
 const RARITIES=["恒常","恒常落ち","フェス限定","Aフェス限定","超フェス限定","レリック","ジェニック","エピック","EXフェス","白フェス","黒フェス","PHフェス","ゆっくり","文の特ダネ帖"];
-if(typeof selected!=="undefined"&&selected) selected.rarity=RARITIES.slice();
+/* レアリティは未選択=絞り込みなし（全選択で「ゆっくり」等が常時ハイライトされるのを防ぐ） */
 /** キャラ区分の並び順 */
 const RARITY_ORDER=["恒常","恒常落ち","フェス限定","Aフェス限定","超フェス限定","レリック","ジェニック","エピック","EXフェス","白フェス","黒フェス","PHフェス","ゆっくり","文の特ダネ帖"];
 /** 原作登場作品順 */
@@ -7479,23 +7479,22 @@ function colorizeEffectText(plain){
 
 function getSearchHighlightTerms(){
  // 汎用（能力・特殊スキル等）。キャラ名/スペカ/ショット/バレット名には使わない
+ // レアリティ・式・射程は短いラベルが多く、無条件表示でも「ゆっくり」等が称号に誤ハイライトされるため除外
  const terms = [];
  const addArr = (arr)=>{ (arr||[]).forEach(x=>{ if(x) terms.push(String(x)); }); };
  if(typeof selected !== "undefined" && selected){
   addArr(selected.special);
-  // 弾種・属性はカード側で個別に光らせる（名前文字列には入れない）
   addArr(selected.char);
-  addArr(selected.type);
-  addArr(selected.range);
+  // 弾種・属性・レアリティ・式・射程はカード側バッジで個別表示（称号テキストには入れない）
   addArr(selected.attack);
   addArr(selected.ability);
-  addArr(selected.rarity);
   addArr(selected.link);
  }
  const qSym = (document.getElementById("qSymbol")?.value || "").trim();
  if(qSym) terms.push(qSym);
- return [...new Set(terms)].sort((a,b)=>b.length-a.length);
+ return [...new Set(terms)];
 }
+
 /** キャラ名検索用（名前・よみがなのみ） */
 function getCharNameHighlightTerms(){
  const v = (document.getElementById("qChar")?.value || "").trim();
@@ -19148,8 +19147,14 @@ function calculateSkillDamage(pack, rows, slots, context){
   if(preEffects.unparsed) missing.add("スペカ前効果の自由記述");
   applyBarrierAbnormal._source="スペカ前効果"; (preEffects.bag.barrierAbnormals||[]).forEach(row=>applyBarrierAbnormal(row)); applyBarrierAbnormal._source="";
  }
- const preMatches = sources=>usesPre && sources.some(source=>sourceMatchesActivationLocation(source,preLocation));
- const selectedSources = sources=>preMatches(sources) || sources.some(source=>slots.some(i=>sourceMatchesActivationLocation(source,"skill"+(i+1))));
+ // 発動箇所未設定（sources 空）は常時適用。永続バフ/デバフで箇所未入力でも敵に載せる
+ const sourceListOk = (sources, pred)=>{
+  const list = Array.isArray(sources) ? sources.filter(Boolean) : [];
+  if(!list.length) return true;
+  return list.some(pred);
+ };
+ const preMatches = sources=>usesPre && sourceListOk(sources, source=>sourceMatchesActivationLocation(source,preLocation));
+ const selectedSources = sources=>preMatches(sources) || sourceListOk(sources, source=>slots.some(i=>sourceMatchesActivationLocation(source,"skill"+(i+1))));
  const specials = normalizeSpecialSkillsObject(pack.specialSkills);
  const active = projectSpecialSkills(specials, selectedSources);
  const preSpecials = usesPre ? projectSpecialSkills(specials,preMatches) : {};
@@ -19266,7 +19271,11 @@ function calculateSkillDamage(pack, rows, slots, context){
    if(!g || !g.pack) return;
    const allySs = normalizeSpecialSkillsObject(g.pack.specialSkills || {});
    const allySlots = g.skillIndexes || [];
-   const allySourceMatch = sources => allySlots.some(i=>sources.some(source=>sourceMatchesActivationLocation(source,"skill"+(i+1))));
+   const allySourceMatch = sources=>{
+    const list = Array.isArray(sources) ? sources.filter(Boolean) : [];
+    if(!list.length) return true;
+    return allySlots.some(i=>list.some(source=>sourceMatchesActivationLocation(source,"skill"+(i+1))));
+   };
    let allyActive = projectSpecialSkills(allySs, allySourceMatch);
    allyFilter.forEach(name=>{
     const root = allySs[name];
@@ -19933,6 +19942,16 @@ function syncDamageFormFields(form, result, opts){
     els.forEach(el=>setAuto(el,auto,k));
   });
  });
+ // 永続バフ/デバフ（敵含む）を permanent_* 欄へ反映
+ try{
+  const perm = result.permanent || {};
+  (DAMAGE_RANK_FIELDS || []).forEach(([key])=>{
+   const els = formNamedElements(form, "permanent_"+key);
+   if(!els.length) return;
+   const auto = perm[key] || 0;
+   els.forEach(el=>setAuto(el, auto, "permanent_"+key));
+  });
+ }catch(e){}
  // その他補正・結界異常：調整欄を一通り走査し、自動値を入れる（外したスキル分は0に戻す）
  const bonusMap = result.appliedBonuses || {};
  const abn = result.appliedAbnormals || {};
@@ -20537,6 +20556,8 @@ function openDamageCalculator(charId, attackKey, side){
      <div class="damage-grid">${DAMAGE_ADJUSTMENTS.filter(([key])=>["yangEnemyAbnormal","yinEnemyAbnormal","paralysis","yangEnemyDefBonus","yinEnemyDefBonus","damageCut"].includes(key)).map(([key,label,min,max,step])=>damageField(key,label,0,min,max,step)).join("")}</div>
     </details>
    </div>
+
+   ${storyCardCalculatorHtml()}
 
    <h3>バレットごとの内訳</h3>
    <div class="row" style="gap:6px;flex-wrap:wrap;margin:6px 0;">
@@ -23636,7 +23657,7 @@ document.getElementById("reset").onclick=()=>{
    if(Array.isArray(a)) a.splice(0);
    else if(typeof a === "string" || typeof a === "number") selected[k] = "";
   });
-  if(typeof RARITIES!=="undefined") selected.rarity = RARITIES.slice();
+  if(typeof RARITIES!=="undefined") selected.rarity = [];
   ["fFavRatio","fUnfavRatio","fPersistBuffStage","fPersistDebuffStage","fResistStageInput","fMinMatchBullets"].forEach(id=>{
    const el=document.getElementById(id);
    if(el) el.value="";
