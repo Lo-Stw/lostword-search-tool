@@ -7290,6 +7290,8 @@ function removeFavorite(idx){
    初期構造生成関数
 ========================================================= */
 
+const BULLET_NAME_SERIES_MARKS = ["", "大", "特", "超", "極", "最"];
+
 function createBulletStructure(index){
  const b = {
   index: index, name: "", count: "", pStage: "P0", attr: "", bulletType: "通常弾", kind: "陽気",
@@ -13633,7 +13635,22 @@ function initEditors(){
       </div>
       <button type="button" class="btn-sm" id="bulk-apply-${key}" style="font-weight:700;">一括適用</button>
      </div>
-     <details class="char-extra-entry" data-bullet-import="bulk">
+     <details class="char-extra-entry" data-bullet-import="nameseries" open>
+     <summary>バレット名シリーズ（大・特・超・極・最）</summary>
+     <div class="char-extra-entry-body">
+      <div class="mini" style="margin-bottom:6px;line-height:1.45;">1発目の名前をベースに、2発目以降へ <b>大→特→超→極→最</b> を差し込みます。<br>例：幻想冬花 → 幻想大冬花 / 幻想特冬花 / 幻想超冬花 …</div>
+      <div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end;">
+       <label class="mini" style="flex:1;min-width:140px;">ベース名
+        <input class="input" id="blt-name-base-${key}" placeholder="例：幻想冬花" value="">
+       </label>
+       <label class="mini">差し込み位置（文字数）
+        <input class="input" type="number" id="blt-name-pos-${key}" value="2" min="0" max="20" step="1" style="width:72px;" title="先頭から何文字のあとに大・特などを入れるか。幻想冬花なら2">
+       </label>
+       <button type="button" class="btn-sm" id="blt-name-series-btn-${key}" style="font-weight:700;">名前を一括セット</button>
+      </div>
+     </div>
+   </details>
+   <details class="char-extra-entry" data-bullet-import="bulk">
      <summary>テキスト取込（弾名・弾種など）</summary>
      <div class="char-extra-entry-body">
      <div class="mini" style="margin-bottom:4px;">1行＝1バレット。区切りは / ・ , ・ タブ など</div>
@@ -14039,9 +14056,46 @@ function importBulletsFromText(attackKey){
  alert(filled + "発を取り込みました。" + (pi < parsed.length ? "（行が余った分は6発までしか入りません）" : ""));
 }
 
+
+/** 1発目の名をベースに、2発目以降へ 大/特/超/極/最 を差し込んで命名 */
+function applyBulletNameSeries(attackKey){
+ const a = attackData[attackKey];
+ if(!a || !Array.isArray(a.bullets)) return;
+ const baseEl = document.getElementById("blt-name-base-"+attackKey);
+ const posEl = document.getElementById("blt-name-pos-"+attackKey);
+ let base = (baseEl && baseEl.value || "").trim();
+ if(!base){
+  base = String(a.bullets[0] && a.bullets[0].name || "").trim();
+ }
+ if(!base){
+  alert("ベース名を入力するか、1発目のバレット名を先に入れてください。");
+  return;
+ }
+ let pos = Number(posEl && posEl.value);
+ if(!Number.isFinite(pos) || pos < 0) pos = 2;
+ if(pos > base.length) pos = base.length;
+ const head = base.slice(0, pos);
+ const tail = base.slice(pos);
+ const marks = (typeof BULLET_NAME_SERIES_MARKS !== "undefined")
+  ? BULLET_NAME_SERIES_MARKS
+  : ["", "大", "特", "超", "極", "最"];
+ a.bullets.forEach((b, i)=>{
+  if(!b) return;
+  if(i === 0){
+   b.name = base;
+   return;
+  }
+  const mark = marks[i] != null ? marks[i] : "";
+  b.name = mark ? (head + mark + tail) : base;
+ });
+ if(baseEl && !String(baseEl.value||"").trim()) baseEl.value = base;
+ try{ buildBulletsEditorUI(attackKey); }catch(e){ console.warn(e); }
+}
+
 function bindBulletBulkTools(attackKey){
  const applyBtn = document.getElementById("bulk-apply-"+attackKey);
  const importBtn = document.getElementById("bulk-import-btn-"+attackKey);
+ const nameSeriesBtn = document.getElementById("blt-name-series-btn-"+attackKey);
  if(applyBtn && !applyBtn.dataset.bound){
   applyBtn.dataset.bound = "1";
   applyBtn.onclick = ()=> applyBulkBulletSettings(attackKey);
@@ -14049,6 +14103,10 @@ function bindBulletBulkTools(attackKey){
  if(importBtn && !importBtn.dataset.bound){
   importBtn.dataset.bound = "1";
   importBtn.onclick = ()=> importBulletsFromText(attackKey);
+ }
+ if(nameSeriesBtn && !nameSeriesBtn.dataset.bound){
+  nameSeriesBtn.dataset.bound = "1";
+  nameSeriesBtn.onclick = ()=> applyBulletNameSeries(attackKey);
  }
 }
 
@@ -18970,7 +19028,15 @@ function calculateSkillDamage(pack, rows, slots, context){
   options.attackIsAoe = /全体/.test(ar);
  }
  const stats = {...(context.stats || (pack.statsUnknown ? {} : pack.stats))};
- const baseStats = {...stats};
+ // 蓄積・逆相の参照元は基礎ステのみ（フォームの蓄積後値は使わない）
+ const baseStats = {...(pack.statsUnknown ? {} : (pack.stats || {}))};
+ if(context.baseStatOverrides && typeof context.baseStatOverrides === "object"){
+  Object.keys(context.baseStatOverrides).forEach(k=>{
+   const v = context.baseStatOverrides[k];
+   if(v != null && v !== "") baseStats[k] = v;
+  });
+ }
+ // 戦闘用 stats は呼び出し側の値。蓄積加算前の土台
  const missing = new Set();
  const factors = new Map();
  const weakness = new Set();
@@ -20695,7 +20761,18 @@ function openDamageCalculator(charId, attackKey, side){
    const pct = damageNumber(row.querySelector("[data-story-percent]").value) ?? 0;
    modifiers.set(key,(modifiers.get(key)||0)+pct);
   });
-  const adjustedStats = {...values};
+  // ステはキャラ基礎＋手入力のみ。蓄積で自動反映された値は参照元に使わない（二重加算防止）
+  const packBaseStats = pack.statsUnknown ? {} : {...(pack.stats || {})};
+  const baseStatOverrides = {};
+  (DAMAGE_STAT_FIELDS || []).forEach(([key])=>{
+   const el = formNamedElement(form, key);
+   if(!el) return;
+   if(el.getAttribute("data-user-edit") === "1"){
+    const v = damageNumber(values[key]);
+    if(v !== null) baseStatOverrides[key] = v;
+   }
+  });
+  const adjustedStats = {...packBaseStats, ...baseStatOverrides};
   form.querySelectorAll("[data-story-stat-row]").forEach(row=>{
    const key = row.querySelector("[data-story-stat]").value;
    const extra = damageNumber(row.querySelector("[data-story-stat-value]").value) ?? 0;
@@ -20736,7 +20813,7 @@ function openDamageCalculator(charId, attackKey, side){
     it.pack = Object.assign({}, it.pack, { stats: st });
    });
   }catch(e){}
-  const probe = calculateSkillDamage(pack,configured,slots,{...context,userEditedKeys,manual:{...values, /* rank/bonus は0扱いしない */ },stats:{...(pack.statsUnknown?{}:pack.stats),...adjustedStats},affinity:values.affinity,affinityMode:values.affinityMode||"bulk",attrAffinityMap:(()=>{
+  const probe = calculateSkillDamage(pack,configured,slots,{...context,userEditedKeys,manual:{...values, /* rank/bonus は0扱いしない */ },stats:{...adjustedStats},baseStatOverrides,affinity:values.affinity,affinityMode:values.affinityMode||"bulk",attrAffinityMap:(()=>{
    const map={};
    Object.keys(values).forEach(k=>{
     const m = /^attrAff_(.+)$/.exec(k);
@@ -20772,10 +20849,8 @@ function openDamageCalculator(charId, attackKey, side){
    }
   });
   // 自機ステータス再読込
-  const syncedStats = {...(pack.statsUnknown?{}:pack.stats||{})};
-  DAMAGE_STAT_FIELDS.forEach(([key])=>{
-   if(values[key] != null) syncedStats[key] = values[key];
-  });
+  // 2回目もフォームの蓄積後値を基礎にしない
+  const syncedStats = {...adjustedStats};
   form.querySelectorAll("[data-story-stat-row]").forEach(row=>{
    const key = row.querySelector("[data-story-stat]").value;
    const extra = damageNumber(row.querySelector("[data-story-stat-value]").value) ?? 0;
@@ -20792,7 +20867,7 @@ function openDamageCalculator(charId, attackKey, side){
      });
    }catch(e){}
   // （allySpecialFilter は1回目の計算の前で取得済み）
-  const result = calculateSkillDamage(pack,configured,slots,{...context,userEditedKeys,manual:values,stats:syncedStats,affinity:values.affinity,affinityMode:values.affinityMode||"bulk",attrAffinityMap:(()=>{
+  const result = calculateSkillDamage(pack,configured,slots,{...context,userEditedKeys,manual:values,stats:syncedStats,baseStatOverrides,affinity:values.affinity,affinityMode:values.affinityMode||"bulk",attrAffinityMap:(()=>{
    const map={};
    Object.keys(values).forEach(k=>{
     const m = /^attrAff_(.+)$/.exec(k);
