@@ -12617,28 +12617,28 @@ function renderSupportEffectFields(prefix, obj, openState) {
  const postOpen = openState ? !!openState.post : false;
  const atkKey = prefix.startsWith("att-") ? prefix.slice(4) : "";
  return `
-  <div class="mini">スペカ効果（発動前・発動後）</div>
+  <div class="mini">スペカ効果（攻撃前・攻撃後）</div>
   <div class="mini" style="margin-top:4px;color:#666;">追加効果％＝発生率（例：80 → ［追加効果80%で＋1］）。Wiki取込の「発生率n%で追加効果+1」行にも対応。空欄ならなし。</div>
   <div class="mini" style="margin:6px 0;color:#0056b3;">転生ありのとき、チェックした側の効果は前後で共通になります（片方だけ違う効果がある場合はチェックを外して個別入力）。</div>
   ${atkKey ? `
   <div class="box" style="margin:8px 0;padding:10px;border:1px solid rgba(0,86,179,.25);border-radius:10px;background:rgba(240,248,255,.7);">
-   <div class="mini" style="font-weight:700;margin-bottom:6px;color:#0056b3;">Wiki取込（発動前・発動後効果）</div>
-   <div class="mini" style="margin-bottom:6px;color:#666;line-height:1.45;">スキル取込と同じ要領で、「攻撃前効果」「攻撃後効果」見出し付きの文を貼り付け。見出しが無い場合は発動前として取り込みます。</div>
+   <div class="mini" style="font-weight:700;margin-bottom:6px;color:#0056b3;">Wiki取込（攻撃前・攻撃後効果）</div>
+   <div class="mini" style="margin-bottom:6px;color:#666;line-height:1.45;">スキル取込と同じ要領で、「攻撃前効果」「攻撃後効果」見出し付きの文を貼り付け。見出しが無い場合は攻撃前効果として取り込みます。</div>
    <textarea class="input" rows="5" data-wiki-prepost-paste="${esc(atkKey)}" style="width:100%;border-radius:10px;font-size:12px;line-height:1.45;resize:vertical;" placeholder="例：&#10;攻撃前効果&#10;味方全体の命中を2~3段階アップ(3T)&#10;相手単体に結界異常「毒霧」を2~3枚付与(3T)&#10;攻撃後効果&#10;自身の禁止状態、つよさ低下を1つ回復"></textarea>
    <div class="row" style="gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap;">
-    <button type="button" class="btn-sm" data-wiki-prepost-import="${esc(atkKey)}" style="font-weight:700;">発動前・後効果を取り込む</button>
+    <button type="button" class="btn-sm" data-wiki-prepost-import="${esc(atkKey)}" style="font-weight:700;">攻撃前・後効果を取り込む</button>
     <span class="mini" data-wiki-prepost-status="${esc(atkKey)}" style="color:#666;"></span>
    </div>
   </div>` : ""}
   <details class="spell-effect-acc" data-spell-phase="pre"${preOpen ? " open" : ""}>
-   <summary>▼ 発動前効果</summary>
-   <label class="mini" style="display:flex;align-items:center;gap:6px;margin:6px 0;"><input type="checkbox" data-share-spell="${prefix}" data-share-phase="pre" ${sharePre?"checked":""}> 転生前後で共通（発動前）</label>
-   <div class="spell-effect-body">${renderSupportEffectBlock(prefix, "pre", "発動前効果", "#004085")}</div>
+   <summary>▼ 攻撃前効果</summary>
+   <label class="mini" style="display:flex;align-items:center;gap:6px;margin:6px 0;"><input type="checkbox" data-share-spell="${prefix}" data-share-phase="pre" ${sharePre?"checked":""}> 転生前後で共通（攻撃前）</label>
+   <div class="spell-effect-body">${renderSupportEffectBlock(prefix, "pre", "攻撃前効果", "#004085")}</div>
   </details>
   <details class="spell-effect-acc" data-spell-phase="post"${postOpen ? " open" : ""}>
-   <summary>▼ 発動後効果</summary>
-   <label class="mini" style="display:flex;align-items:center;gap:6px;margin:6px 0;"><input type="checkbox" data-share-spell="${prefix}" data-share-phase="post" ${sharePost?"checked":""}> 転生前後で共通（発動後）</label>
-   <div class="spell-effect-body">${renderSupportEffectBlock(prefix, "post", "発動後効果", "#5c4a7a")}</div>
+   <summary>▼ 攻撃後効果</summary>
+   <label class="mini" style="display:flex;align-items:center;gap:6px;margin:6px 0;"><input type="checkbox" data-share-spell="${prefix}" data-share-phase="post" ${sharePost?"checked":""}> 転生前後で共通（攻撃後）</label>
+   <div class="spell-effect-body">${renderSupportEffectBlock(prefix, "post", "攻撃後効果", "#5c4a7a")}</div>
   </details>
 `;
 }
@@ -12655,7 +12655,7 @@ function bindWikiPrePostImport(root){
      || document.querySelector(`[data-wiki-prepost-status="${CSS.escape(key)}"]`);
    const r = importWikiIntoAttackPrePost(key, ta ? ta.value : "");
    if(r && r.ok){
-    if(st) st.textContent = "取込完了: 前"+r.preCount+"件 / 後"+r.postCount+"件"+(r.unparsed?"／未解析"+r.unparsed:"");
+    if(st) st.textContent = "取込完了: 攻撃前"+r.preCount+"件 / 攻撃後"+r.postCount+"件"+(r.unparsed?"／未解析"+r.unparsed:"");
     if(ta) ta.value = "";
     // 再描画
     try{
@@ -12680,11 +12680,11 @@ function bindWikiPrePostImport(root){
         // ignore
        });
       }catch(e){}
-      alert("取り込みました（発動前 "+r.preCount+" / 発動後 "+r.postCount+"）。表示が変わらない場合は攻撃欄を開き直してください。");
+      alert("取り込みました（攻撃前 "+r.preCount+" / 攻撃後 "+r.postCount+"）。表示が変わらない場合は攻撃欄を開き直してください。");
      }
     }catch(e){
      console.warn(e);
-     alert("取り込みました（発動前 "+r.preCount+" / 発動後 "+r.postCount+"）");
+     alert("取り込みました（攻撃前 "+r.preCount+" / 攻撃後 "+r.postCount+"）");
     }
    }
   });
@@ -14742,10 +14742,14 @@ function wikiParsePrePostEffectLine(line, bag){
  if(!line || !bag) return false;
  let s = String(line).trim();
  if(!s) return false;
- if(/^\(/.test(s) || /スペカレベル依存|変動なし|レベル別性能/.test(s)) return false;
  if(/^攻撃前効果|^攻撃後効果/.test(s)) return false;
+ // 注釈のみの行は無視（効果文と同居する注釈は除去して続行）
+ if(/^(?:\(?\s*)?(?:スペカレベル依存|変動なし|レベル別性能)\s*\)?$/.test(s)) return false;
+ // 「(スペカレベル依存)味方全体の…」→ 括弧注釈を外して解析
+ s = s.replace(/[（(]\s*(?:スペカレベル依存|変動なし|レベル別性能)\s*[）)]/g, " ").trim();
  s = s.replace(/←.*$/, "").trim();
  if(!s) return false;
+ if(/レベル別性能/.test(s) && !/段階|霊力|結界|回復|付与/.test(s)) return false;
 
  // 禁止解除
  if(/禁止状態|つよさ低下を.*回復|禁止.*回復/.test(s)){
@@ -14797,11 +14801,12 @@ function wikiParsePrePostEffectLine(line, bag){
    return true;
   }
  }
- // 霊力増加
+ // 霊力増加（1.00~1.50 → 最大 1.50）
  {
-  const m = s.match(/(自身|味方全体)の霊力を.*?(\d+(?:\.\d+)?)/);
+  const m = s.match(/(自身|味方全体)の霊力を.*?(\d+(?:\.\d+)?(?:\s*[~～〜\-－]\s*\d+(?:\.\d+)?)?)/);
   if(m && /上昇|増加/.test(s)){
-   bag.spiritPowers.push({ target:m[1], amount:m[2], bonusPct: wikiParseBonusPct(s) });
+   const amount = wikiTakeMaxRange(m[2]) || m[2];
+   bag.spiritPowers.push({ target:m[1], amount, bonusPct: wikiParseBonusPct(s) });
    return true;
   }
  }
@@ -20775,7 +20780,7 @@ function openDamageCalculator(charId, attackKey, side){
    return map;
   })(),attack,attackKey,effectsSynced:true,abilities:pack.abilities,allySkills,allySpecialFilter,specialSkillPriority});
 
-  preNote.textContent = result.hasPre ? "スペカ前効果：自動計算の対象" : "";
+  preNote.textContent = result.hasPre ? "攻撃前効果：自動計算の対象" : "";
    const convNote = body.querySelector("[data-ability-conv-note]");
    if(convNote) convNote.textContent = (result.conversionNotes && result.conversionNotes.length) ? "能力・結界異常変換（Rankに自動反映）：" + result.conversionNotes.join(" ／ ") : "";
   missingNote.textContent = result.unsupported.length ? "未反映："+result.unsupported.join("、") : "";
