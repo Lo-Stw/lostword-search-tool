@@ -2985,21 +2985,64 @@ details.spell-effect-acc .spell-effect-body{margin-top:6px}
 </div>
 </div>
 
-<div class="section admin-wip-only hidden" id="bgmSkillSearchSection">
-<div class="title">BGM・原曲・スキル（管理者）</div>
-<div class="suggest-wrap" style="margin-bottom:8px;">
-<input id="qBgm" class="input" placeholder="BGM名で検索" autocomplete="off">
-<div id="qBgmSuggest" class="suggest-list" role="listbox"></div>
+<!-- BGM / 通常スキル / 特性 -->
+<div class="acc-section" data-acc id="bgmSearchSection">
+<button type="button" class="acc-head">BGM <span class="acc-icon">▼</span></button>
+<div class="acc-body">
+ <div class="mini" style="margin-bottom:8px;color:#666;">BGM名・原曲・サークルなどで絞り込み</div>
+ <div class="suggest-wrap" style="margin-bottom:8px;">
+  <input id="qBgm" class="input" placeholder="BGM名" autocomplete="off">
+  <div id="qBgmSuggest" class="suggest-list" role="listbox"></div>
+ </div>
+ <div class="suggest-wrap" style="margin-bottom:8px;">
+  <input id="qBgmOriginal" class="input" placeholder="原曲名" autocomplete="off">
+  <div id="qBgmOriginalSuggest" class="suggest-list" role="listbox"></div>
+ </div>
+ <div class="suggest-wrap" style="margin-bottom:8px;">
+  <input id="qBgmCircle" class="input" placeholder="サークル名" autocomplete="off">
+  <div id="qBgmCircleSuggest" class="suggest-list" role="listbox"></div>
+ </div>
+ <div class="suggest-wrap">
+  <input id="qBgmArtist" class="input" placeholder="アレンジ／作詞／ボーカル" autocomplete="off">
+  <div id="qBgmArtistSuggest" class="suggest-list" role="listbox"></div>
+ </div>
 </div>
-<div class="suggest-wrap" style="margin-bottom:8px;">
-<input id="qBgmOriginal" class="input" placeholder="原曲名で検索" autocomplete="off">
-<div id="qBgmOriginalSuggest" class="suggest-list" role="listbox"></div>
 </div>
-<div class="suggest-wrap">
-<input id="qSkill" class="input" placeholder="スキル名で検索" autocomplete="off">
-<div id="qSkillSuggest" class="suggest-list" role="listbox"></div>
+
+<div class="acc-section" data-acc id="skillSearchSection">
+<button type="button" class="acc-head">通常スキル <span class="acc-icon">▼</span></button>
+<div class="acc-body">
+ <div class="mini" style="margin-bottom:8px;color:#666;">スキル名・効果テキスト（つよさ上昇など）で絞り込み</div>
+ <div class="suggest-wrap" style="margin-bottom:8px;">
+  <input id="qSkill" class="input" placeholder="スキル名" autocomplete="off">
+  <div id="qSkillSuggest" class="suggest-list" role="listbox"></div>
+ </div>
+ <div class="suggest-wrap">
+  <input id="qSkillEffect" class="input" placeholder="効果キーワード（例：陽攻・毒霧・霊力）" autocomplete="off">
+  <div id="qSkillEffectSuggest" class="suggest-list" role="listbox"></div>
+ </div>
 </div>
 </div>
+
+<div class="acc-section" data-acc id="traitSearchSection">
+<button type="button" class="acc-head">特性 <span class="acc-icon">▼</span></button>
+<div class="acc-body">
+ <div class="mini" style="margin-bottom:8px;color:#666;">特性名・発動条件・効果で絞り込み</div>
+ <div class="suggest-wrap" style="margin-bottom:8px;">
+  <input id="qTrait" class="input" placeholder="特性名" autocomplete="off">
+  <div id="qTraitSuggest" class="suggest-list" role="listbox"></div>
+ </div>
+ <div class="suggest-wrap" style="margin-bottom:8px;">
+  <input id="qTraitTrigger" class="input" placeholder="発動条件（例：攻撃された時・ターン開始時）" autocomplete="off">
+  <div id="qTraitTriggerSuggest" class="suggest-list" role="listbox"></div>
+ </div>
+ <div class="suggest-wrap">
+  <input id="qTraitEffect" class="input" placeholder="効果キーワード" autocomplete="off">
+  <div id="qTraitEffectSuggest" class="suggest-list" role="listbox"></div>
+ </div>
+</div>
+</div>
+
 
 <div class="acc-section open" data-acc>
 <button type="button" class="acc-head">式 <span class="acc-icon">▼</span></button>
@@ -6379,7 +6422,16 @@ function getSearchState(){
   qSpell: document.getElementById("qSpell")?.value.trim() || "",
   qShot: document.getElementById("qShot")?.value.trim() || "",
   qBullet: document.getElementById("qBullet")?.value.trim() || "",
-  qSymbol: document.getElementById("qSymbol").value.trim(),
+  qSymbol: document.getElementById("qSymbol")?.value.trim() || "",
+  qBgm: document.getElementById("qBgm")?.value.trim() || "",
+  qBgmOriginal: document.getElementById("qBgmOriginal")?.value.trim() || "",
+  qBgmCircle: document.getElementById("qBgmCircle")?.value.trim() || "",
+  qBgmArtist: document.getElementById("qBgmArtist")?.value.trim() || "",
+  qSkill: document.getElementById("qSkill")?.value.trim() || "",
+  qSkillEffect: document.getElementById("qSkillEffect")?.value.trim() || "",
+  qTrait: document.getElementById("qTrait")?.value.trim() || "",
+  qTraitTrigger: document.getElementById("qTraitTrigger")?.value.trim() || "",
+  qTraitEffect: document.getElementById("qTraitEffect")?.value.trim() || "",
   type: [...selected.type],
   attack: [...selected.attack],
   range: [...selected.range],
@@ -7622,12 +7674,115 @@ function initAccordions(){
 }
 
 /** 登録データから候補を収集 */
+
+/** pack の BGM テキスト束 */
+
+/** 効果バッグを検索用テキスト行に */
+function formatEffectBagLines(fx){
+ if(!fx || typeof fx !== "object") return [];
+ const out = [];
+ const bp = (x)=> (x && x.bonusPct) ? (" 追加"+x.bonusPct+"%") : "";
+ (fx.ranks||[]).forEach(x=>{
+  if(!x) return;
+  out.push(`${x.target||""}の${x.stat||""}を${x.stages||""}段階${x.dir||""}${x.turns?("("+x.turns+"T)"):""}`+bp(x));
+ });
+ (fx.heals||[]).forEach(x=>out.push(`${x.target||""}の体力を${x.percent||""}%回復`+bp(x)));
+ (fx.barriers||[]).forEach(x=>out.push(`${x.target||""}の結界を${x.stacks||""}枚増加`+bp(x)));
+ (fx.barrierAbnormals||[]).forEach(x=>out.push(`${x.target||""}に結界異常「${x.name||""}」${x.stacks||""}枚`+bp(x)));
+ (fx.banReleases||[]).forEach(x=>out.push(`${x.target||""}の禁止・低下を${x.count||""}つ回復`+bp(x)));
+ (fx.spiritPowers||[]).forEach(x=>out.push(`${x.target||""}の霊力を${x.amount||""}上昇`+bp(x)));
+ (fx.barrierHeals||[]).forEach(x=>out.push(`${x.target||""}の結界異常を${x.count||""}枚回復`+bp(x)));
+ return out.filter(Boolean);
+}
+function packBgmBlob(pack){
+ const bgm = (pack && pack.bgm) || {};
+ const parts = [];
+ ["title","circle","arranger","lyricist","vocal","original"].forEach(k=>{
+  if(bgm[k]) parts.push(String(bgm[k]));
+ });
+ if(Array.isArray(bgm.vocals)) bgm.vocals.forEach(v=>{ if(v) parts.push(String(v)); });
+ if(Array.isArray(bgm.originals)) bgm.originals.forEach(v=>{ if(v) parts.push(String(v)); });
+ if(Array.isArray(bgm.links)) bgm.links.forEach(l=>{
+  if(!l) return;
+  if(typeof l === "string") parts.push(l);
+  else{ if(l.label) parts.push(String(l.label)); if(l.url) parts.push(String(l.url)); }
+ });
+ return parts.join(" ");
+}
+function packSkillNames(pack){
+ const list = (pack && pack.skills) || [];
+ return list.map(s=>String(s && s.name || "").trim()).filter(Boolean);
+}
+function packTraitNames(pack){
+ const list = (pack && pack.traits) || [];
+ return list.map(s=>String(s && s.name || "").trim()).filter(Boolean);
+}
+function packSkillEffectBlob(pack){
+ const list = (pack && pack.skills) || [];
+ const parts = [];
+ list.forEach(sk=>{
+  if(!sk) return;
+  if(sk.name) parts.push(String(sk.name));
+  if(sk.cooldown != null && sk.cooldown !== "") parts.push(String(sk.cooldown));
+  const fx = sk.effects || sk.preEffects || {};
+  try{
+   if(typeof formatEffectBagLines === "function"){
+    const lines = formatEffectBagLines(fx) || [];
+    lines.forEach(l=>parts.push(String(l)));
+   }else{
+    parts.push(JSON.stringify(fx));
+   }
+  }catch(e){ parts.push(JSON.stringify(fx)); }
+  if(Array.isArray(sk.specialSkills)) sk.specialSkills.forEach(x=>parts.push(String(x)));
+ });
+ return parts.join(" ");
+}
+function packTraitEffectBlob(pack){
+ const list = (pack && pack.traits) || [];
+ const parts = [];
+ list.forEach(tr=>{
+  if(!tr) return;
+  if(tr.name) parts.push(String(tr.name));
+  if(tr.trigger) parts.push(String(tr.trigger));
+  if(tr.chance != null) parts.push(String(tr.chance));
+  const fx = tr.effects || tr.preEffects || {};
+  try{
+   if(typeof formatEffectBagLines === "function"){
+    const lines = formatEffectBagLines(fx) || [];
+    lines.forEach(l=>parts.push(String(l)));
+   }else parts.push(JSON.stringify(fx));
+  }catch(e){ parts.push(JSON.stringify(fx)); }
+ });
+ return parts.join(" ");
+}
+function charPacks(c){
+ if(!c) return [];
+ return getCharRebirth(c).enabled
+  ? [packFromCharacterSide(c,"before"), packFromCharacterSide(c,"after")]
+  : [packFromCharacterSide(c,"before")];
+}
+function textIncludesNorm(hay, needle){
+ if(!needle) return true;
+ const n = normalizeSearchText(needle);
+ if(!n) return true;
+ return normalizeSearchText(hay||"").includes(n);
+}
+
 function collectSuggestSources(){
  const nameMap = new Map(); // character -> {value, reading}
  const symbols = new Set();
  const spellNames = new Set();
  const shotNames = new Set();
  const bulletNames = new Set();
+ const bgmTitles = new Set();
+ const bgmOriginals = new Set();
+ const bgmCircles = new Set();
+ const bgmArtists = new Set();
+ const skillNames = new Set();
+ const skillEffectHints = new Set();
+ const traitNames = new Set();
+ const traitTriggers = new Set();
+ const traitEffectHints = new Set();
  const SHOT_KEYS = ["spread","focus"];
  const SPELL_KEYS = ["spell1","spell2","lastWord"];
  (data||[]).forEach(c=>{
@@ -7655,16 +7810,50 @@ function collectSuggestSources(){
     if(a?.name) spellNames.add(String(a.name));
     (a?.bullets||[]).forEach(b=>{ if(b?.name) bulletNames.add(String(b.name)); });
    });
+   const bgm = p.bgm || {};
+   if(bgm.title) bgmTitles.add(String(bgm.title).trim());
+   if(bgm.circle) bgmCircles.add(String(bgm.circle).trim());
+   if(bgm.arranger) bgmArtists.add(String(bgm.arranger).trim());
+   if(bgm.lyricist) bgmArtists.add(String(bgm.lyricist).trim());
+   if(bgm.vocal) bgmArtists.add(String(bgm.vocal).trim());
+   if(Array.isArray(bgm.vocals)) bgm.vocals.forEach(v=>{ if(v) bgmArtists.add(String(v).trim()); });
+   if(bgm.original) bgmOriginals.add(String(bgm.original).trim());
+   if(Array.isArray(bgm.originals)) bgm.originals.forEach(v=>{ if(v) bgmOriginals.add(String(v).trim()); });
+   (p.skills||[]).forEach(sk=>{
+    if(sk && sk.name) skillNames.add(String(sk.name).trim());
+    const blob = packSkillEffectBlob({skills:[sk]});
+    String(blob).split(/[\s、,，・:：\/]+/).forEach(tok=>{
+     if(tok && tok.length>=2 && tok.length<=12) skillEffectHints.add(tok);
+    });
+   });
+   (p.traits||[]).forEach(tr=>{
+    if(tr && tr.name) traitNames.add(String(tr.name).trim());
+    if(tr && tr.trigger) traitTriggers.add(String(tr.trigger).trim());
+    const blob = packTraitEffectBlob({traits:[tr]});
+    String(blob).split(/[\s、,，・:：\/]+/).forEach(tok=>{
+     if(tok && tok.length>=2 && tok.length<=12) traitEffectHints.add(tok);
+    });
+   });
   });
  });
  const nameEntries = [...nameMap.values()].sort((a,b)=>a.value.localeCompare(b.value,"ja"));
+ const sortJa = (arr)=>[...arr].filter(Boolean).sort((a,b)=>a.localeCompare(b,"ja"));
  return {
   names: nameEntries.map(x => x.value),
   nameEntries,
-  symbols: [...symbols].sort((a,b)=>a.localeCompare(b,"ja")),
-  spellNames: [...spellNames].sort((a,b)=>a.localeCompare(b,"ja")),
-  shotNames: [...shotNames].sort((a,b)=>a.localeCompare(b,"ja")),
-  bulletNames: [...bulletNames].sort((a,b)=>a.localeCompare(b,"ja"))
+  symbols: sortJa(symbols),
+  spellNames: sortJa(spellNames),
+  shotNames: sortJa(shotNames),
+  bulletNames: sortJa(bulletNames),
+  bgmTitles: sortJa(bgmTitles),
+  bgmOriginals: sortJa(bgmOriginals),
+  bgmCircles: sortJa(bgmCircles),
+  bgmArtists: sortJa(bgmArtists),
+  skillNames: sortJa(skillNames),
+  skillEffectHints: sortJa(skillEffectHints).slice(0, 200),
+  traitNames: sortJa(traitNames),
+  traitTriggers: sortJa(traitTriggers),
+  traitEffectHints: sortJa(traitEffectHints).slice(0, 200)
  };
 }
 
@@ -7769,6 +7958,12 @@ function bindSuggest(inputId, listId, getItems){
 }
 
 function initSearchSuggest(){
+ const filterJa = (arr, q)=>{
+  const list = arr || [];
+  if(!q) return list.slice(0, 80);
+  const qn = normalizeSearchText(q);
+  return list.filter(n => normalizeSearchText(n).includes(qn)).slice(0, 80);
+ };
  bindSuggest("qChar", "qCharSuggest", (q)=>{
   const src = collectSuggestSources();
   const qn = normalizeSearchText(q);
@@ -7783,27 +7978,58 @@ function initSearchSuggest(){
  });
  bindSuggest("qSpell", "qSpellSuggest", (q)=>{
   const src = collectSuggestSources();
-  return src.spellNames
-   .filter(n => !q || n.toLowerCase().includes(q))
-   .map(n => n);
+  return filterJa(src.spellNames, q);
  });
  bindSuggest("qShot", "qShotSuggest", (q)=>{
   const src = collectSuggestSources();
-  return src.shotNames
-   .filter(n => !q || n.toLowerCase().includes(q))
-   .map(n => n);
+  return filterJa(src.shotNames, q);
  });
  bindSuggest("qBullet", "qBulletSuggest", (q)=>{
   const src = collectSuggestSources();
-  return src.bulletNames
-   .filter(n => !q || n.toLowerCase().includes(q))
-   .map(n => n);
+  return filterJa(src.bulletNames, q);
  });
  bindSuggest("qSymbol", "qSymbolSuggest", (q)=>{
   const src = collectSuggestSources();
-  return src.symbols
-   .filter(s => !q || s.toLowerCase().includes(q))
-   .map(s => s);
+  return filterJa(src.symbols, q);
+ });
+ // BGM
+ bindSuggest("qBgm", "qBgmSuggest", (q)=>{
+  const src = collectSuggestSources();
+  return filterJa(src.bgmTitles, q);
+ });
+ bindSuggest("qBgmOriginal", "qBgmOriginalSuggest", (q)=>{
+  const src = collectSuggestSources();
+  return filterJa(src.bgmOriginals, q);
+ });
+ bindSuggest("qBgmCircle", "qBgmCircleSuggest", (q)=>{
+  const src = collectSuggestSources();
+  return filterJa(src.bgmCircles, q);
+ });
+ bindSuggest("qBgmArtist", "qBgmArtistSuggest", (q)=>{
+  const src = collectSuggestSources();
+  return filterJa(src.bgmArtists, q);
+ });
+ // 通常スキル
+ bindSuggest("qSkill", "qSkillSuggest", (q)=>{
+  const src = collectSuggestSources();
+  return filterJa(src.skillNames, q);
+ });
+ bindSuggest("qSkillEffect", "qSkillEffectSuggest", (q)=>{
+  const src = collectSuggestSources();
+  return filterJa(src.skillEffectHints, q);
+ });
+ // 特性
+ bindSuggest("qTrait", "qTraitSuggest", (q)=>{
+  const src = collectSuggestSources();
+  return filterJa(src.traitNames, q);
+ });
+ bindSuggest("qTraitTrigger", "qTraitTriggerSuggest", (q)=>{
+  const src = collectSuggestSources();
+  return filterJa(src.traitTriggers, q);
+ });
+ bindSuggest("qTraitEffect", "qTraitEffectSuggest", (q)=>{
+  const src = collectSuggestSources();
+  return filterJa(src.traitEffectHints, q);
  });
 }
 
@@ -18212,6 +18438,15 @@ function search(skipHistory) {
  const qShot = (document.getElementById("qShot")?.value || "").trim().toLowerCase();
  const qBullet = (document.getElementById("qBullet")?.value || "").trim().toLowerCase();
  const qs = document.getElementById("qSymbol").value.trim().toLowerCase();
+ const qBgm = (document.getElementById("qBgm")?.value || "").trim();
+ const qBgmOriginal = (document.getElementById("qBgmOriginal")?.value || "").trim();
+ const qBgmCircle = (document.getElementById("qBgmCircle")?.value || "").trim();
+ const qBgmArtist = (document.getElementById("qBgmArtist")?.value || "").trim();
+ const qSkill = (document.getElementById("qSkill")?.value || "").trim();
+ const qSkillEffect = (document.getElementById("qSkillEffect")?.value || "").trim();
+ const qTrait = (document.getElementById("qTrait")?.value || "").trim();
+ const qTraitTrigger = (document.getElementById("qTraitTrigger")?.value || "").trim();
+ const qTraitEffect = (document.getElementById("qTraitEffect")?.value || "").trim();
  const stat = document.getElementById("statName").value;
  const sv = document.getElementById("statValue").value;
  const SHOT_KEYS = ["spread","focus"];
@@ -18270,6 +18505,67 @@ function search(skipHistory) {
    const ok = sides.some(p => String(p.symbol || "").toLowerCase().includes(qs));
    if (!ok) return false;
   }
+
+  // BGM
+  if (qBgm || qBgmOriginal || qBgmCircle || qBgmArtist) {
+   const ok = sides.some(p=>{
+    const bgm = p.bgm || {};
+    if (qBgm && !textIncludesNorm(bgm.title||"", qBgm)) return false;
+    if (qBgmCircle && !textIncludesNorm(bgm.circle||"", qBgmCircle)) return false;
+    if (qBgmOriginal) {
+     const originals = []
+      .concat(bgm.original ? [bgm.original] : [])
+      .concat(Array.isArray(bgm.originals) ? bgm.originals : []);
+     if (!originals.some(o => textIncludesNorm(o, qBgmOriginal))) return false;
+    }
+    if (qBgmArtist) {
+     const arts = []
+      .concat(bgm.arranger ? [bgm.arranger] : [])
+      .concat(bgm.lyricist ? [bgm.lyricist] : [])
+      .concat(bgm.vocal ? [bgm.vocal] : [])
+      .concat(Array.isArray(bgm.vocals) ? bgm.vocals : []);
+     if (!arts.some(a => textIncludesNorm(a, qBgmArtist))) return false;
+    }
+    return true;
+   });
+   if (!ok) return false;
+  }
+
+  // 通常スキル
+  if (qSkill || qSkillEffect) {
+   const ok = sides.some(p=>{
+    const skills = p.skills || [];
+    if (qSkill) {
+     if (!skills.some(sk => textIncludesNorm(sk && sk.name, qSkill))) return false;
+    }
+    if (qSkillEffect) {
+     const blob = packSkillEffectBlob(p);
+     if (!textIncludesNorm(blob, qSkillEffect)) return false;
+    }
+    return true;
+   });
+   if (!ok) return false;
+  }
+
+  // 特性
+  if (qTrait || qTraitTrigger || qTraitEffect) {
+   const ok = sides.some(p=>{
+    const traits = p.traits || [];
+    if (qTrait) {
+     if (!traits.some(tr => textIncludesNorm(tr && tr.name, qTrait))) return false;
+    }
+    if (qTraitTrigger) {
+     if (!traits.some(tr => textIncludesNorm(tr && tr.trigger, qTraitTrigger))) return false;
+    }
+    if (qTraitEffect) {
+     const blob = packTraitEffectBlob(p);
+     if (!textIncludesNorm(blob, qTraitEffect)) return false;
+    }
+    return true;
+   });
+   if (!ok) return false;
+  }
+
   if (selected.type.length) {
    const types = sides.map(p => p.type).filter(Boolean);
    if (!matchArray(selected.type, types, mode)) return false;
@@ -23765,7 +24061,7 @@ document.getElementById("reset").onclick=()=>{
    const el=document.getElementById(id);
    if(el) el.value="";
   });
- ["qChar","qSpell","qShot","qBullet","qSymbol"].forEach(id=>{
+ ["qChar","qSpell","qShot","qBullet","qSymbol","qBgm","qBgmOriginal","qBgmCircle","qBgmArtist","qSkill","qSkillEffect","qTrait","qTraitTrigger","qTraitEffect"].forEach(id=>{
   const el=document.getElementById(id);
   if(el) el.value="";
  });
@@ -23789,7 +24085,7 @@ document.getElementById("reset").onclick=()=>{
 };
 
 // Enterキーでも検索できるように
-["qChar","qSpell","qShot","qBullet","qSymbol"].forEach(id=>{
+["qChar","qSpell","qShot","qBullet","qSymbol","qBgm","qBgmOriginal","qBgmCircle","qBgmArtist","qSkill","qSkillEffect","qTrait","qTraitTrigger","qTraitEffect"].forEach(id=>{
  const el=document.getElementById(id);
  if(el) el.onkeydown=(e)=>{ if(e.key==="Enter") search(); };
 });
