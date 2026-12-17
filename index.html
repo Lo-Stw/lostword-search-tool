@@ -14420,7 +14420,8 @@ function wikiParseSpecialToken(tok){
  const raw = wikiNormToken(tok);
  if(!raw) return null;
  // 自身○○上昇100%1段
- let m = raw.match(/^自身(.+?)上昇(?:\.jpg)?(\d+)?%?(?:(\d+)段)?/i);
+ // 自身回避上昇.jpg100%1段(1T)
+ let m = raw.match(/^自身(.+?)上昇(?:\.jpg)?(\d+(?:\.\d+)?)?%?(?:(\d+)段)?(?:\(\d+T\))?/i);
  if(m){
   let stat = m[1].replace(/\.jpg/gi,"").trim();
   if(WIKI_BUFF_STAT_MAP[stat]) stat = WIKI_BUFF_STAT_MAP[stat];
@@ -14450,18 +14451,28 @@ function wikiParseSpecialToken(tok){
   return { kind:"special_combo", ratio:m[1], ratioHint:"auto" };
  }
  // 硬質60% / 硬質.jpg60%
- m = raw.match(/^(硬質|斬裂|粘着|衝撃|吸収|反動)(?:\.jpg)?(\d+)?%?/i);
+ m = raw.match(/^(硬質|斬裂|粘着|衝撃|吸収|反動)(?:\.jpg)?(\d+(?:\.\d+)?)?%?/i);
  if(m && WIKI_SPECIAL_MAP[m[1]]){
   const name = WIKI_SPECIAL_MAP[m[1]];
   return { kind:"special", name, ratio:m[2]||"" };
  }
- // 噴毒.jpg(自)100%1枚(3T)
- m = raw.match(/^(焼夷|冷却|荷電|噴毒|煙幕)(?:\.jpg)?(?:\((自|自身|対象)\))?(\d+)?%?(?:(\d+)枚)?/i);
+ // 焼夷.jpg100%1枚(3T) / 噴毒.jpg(自)100%1枚
+ m = raw.match(/^(焼夷|冷却|荷電|噴毒|煙幕)(?:\.jpg)?(?:\((自|自身|対象)\))?(\d+(?:\.\d+)?)?%?(?:(\d+)枚)?(?:\(\d+T\))?/i);
  if(m && WIKI_SPECIAL_MAP[m[1]]){
   const name = WIKI_SPECIAL_MAP[m[1]];
   let target = "対象";
   if(m[2] === "自" || m[2] === "自身") target = "自身";
   return { kind:"abnormal", name, target, rate:m[3]||"100", stacks:m[4]||"1" };
+ }
+ // 焼却・氷解・放電・過毒・閃光（ブレイク系など）
+ m = raw.match(/^(焼却|氷解|放電|過毒|閃光)(?:\.jpg)?/i);
+ if(m && WIKI_SPECIAL_MAP[m[1]]){
+  return { kind:"special", name: WIKI_SPECIAL_MAP[m[1]] };
+ }
+ // 弾性・爆破・精密・必中・貫通・鏡面
+ m = raw.match(/^(弾性|爆破|精密|必中|貫通|鏡面)(?:\.jpg)?/i);
+ if(m && WIKI_SPECIAL_MAP[m[1]]){
+  return { kind:"special", name: WIKI_SPECIAL_MAP[m[1]] };
  }
  // 特攻.jpg1 / 特攻1
  m = raw.match(/^特攻(?:\.jpg)?(\d+)?/i);
@@ -15413,12 +15424,17 @@ function importWikiPaste(text){
   // tokenize line - also merge following special-only lines
   let toks = wikiFlattenTableLine(line).split(/\t+|\s{2,}|／/).join("\t").split(/\t|\s+/).map(wikiNormToken).filter(Boolean);
   // if line is only specials continuation (no attr/name), append to last bullet
-  if(bulletBucket.length && !wikiLooksLikeBulletStart(toks) && toks.every(t => wikiParseSpecialToken(t) || /^\d+%$/.test(t) || /^\d+\.\d+$/.test(t) || t==="-")){
-   toks.forEach(t=>{
-    const sp = wikiParseSpecialToken(t);
-    if(sp) bulletBucket[bulletBucket.length-1].specials.push(sp);
-   });
-   continue;
+  if(bulletBucket.length && !wikiLooksLikeBulletStart(toks)){
+   const junk = (t)=> !t || t==="-" || t==="－" || t==="?" || t==="？？" || t==="???" || t==="？？？" || /^[?？]+$/.test(t);
+   const onlySpecials = toks.length && toks.every(t => junk(t) || wikiParseSpecialToken(t) || /^\d+%$/.test(t) || /^\d+\.\d+$/.test(t));
+   const anySpecial = toks.some(t => !!wikiParseSpecialToken(t));
+   if(onlySpecials || (anySpecial && !toks.some(t => typeof wikiParseAttr==="function" && wikiParseAttr(t)))){
+    toks.forEach(t=>{
+     const sp = wikiParseSpecialToken(t);
+     if(sp) bulletBucket[bulletBucket.length-1].specials.push(sp);
+    });
+    continue;
+   }
   }
   if(!wikiLooksLikeBulletStart(toks) && !/^[0-3]\s/.test(line)){
    // maybe ability without bullet marker
@@ -16101,12 +16117,17 @@ function collectWikiBulletRowsFromText(text){
   if(/^特攻(?:\.jpg)?\d+/.test(line)) continue;
   if(/レベル別性能/.test(line)) continue;
   let toks = wikiFlattenTableLine(line).split(/\t+|\s{2,}|／/).join("\t").split(/\t|\s+/).map(wikiNormToken).filter(Boolean);
-  if(bulletBucket.length && !wikiLooksLikeBulletStart(toks) && toks.every(t => wikiParseSpecialToken(t) || /^\d+%$/.test(t) || /^\d+\.\d+$/.test(t) || t==="-")){
-   toks.forEach(t=>{
-    const sp = wikiParseSpecialToken(t);
-    if(sp) bulletBucket[bulletBucket.length-1].specials.push(sp);
-   });
-   continue;
+  if(bulletBucket.length && !wikiLooksLikeBulletStart(toks)){
+   const junk = (t)=> !t || t==="-" || t==="－" || t==="?" || t==="？？" || t==="???" || t==="？？？" || /^[?？]+$/.test(t);
+   const onlySpecials = toks.length && toks.every(t => junk(t) || wikiParseSpecialToken(t) || /^\d+%$/.test(t) || /^\d+\.\d+$/.test(t));
+   const anySpecial = toks.some(t => !!wikiParseSpecialToken(t));
+   if(onlySpecials || (anySpecial && !toks.some(t => typeof wikiParseAttr==="function" && wikiParseAttr(t)))){
+    toks.forEach(t=>{
+     const sp = wikiParseSpecialToken(t);
+     if(sp) bulletBucket[bulletBucket.length-1].specials.push(sp);
+    });
+    continue;
+   }
   }
   if(!wikiLooksLikeBulletStart(toks) && !/^[0-3]\b/.test(line) && !/^\|?\s*[0-3]\b/.test(line)) continue;
   const row = wikiParseBulletRow(toks, curP);
@@ -16899,12 +16920,17 @@ function importWikiIntoAttack(attackKey, text){
 
   let toks = wikiFlattenTableLine(line).split(/\t+|\s{2,}|／/).join("\t").split(/\t|\s+/).map(wikiNormToken).filter(Boolean);
   // 特殊弾だけの継続行
-  if(bulletBucket.length && !wikiLooksLikeBulletStart(toks) && toks.every(t => wikiParseSpecialToken(t) || /^\d+%$/.test(t) || /^\d+\.\d+$/.test(t) || t==="-")){
-   toks.forEach(t=>{
-    const sp = wikiParseSpecialToken(t);
-    if(sp) bulletBucket[bulletBucket.length-1].specials.push(sp);
-   });
-   continue;
+  if(bulletBucket.length && !wikiLooksLikeBulletStart(toks)){
+   const junk = (t)=> !t || t==="-" || t==="－" || t==="?" || t==="？？" || t==="???" || t==="？？？" || /^[?？]+$/.test(t);
+   const onlySpecials = toks.length && toks.every(t => junk(t) || wikiParseSpecialToken(t) || /^\d+%$/.test(t) || /^\d+\.\d+$/.test(t));
+   const anySpecial = toks.some(t => !!wikiParseSpecialToken(t));
+   if(onlySpecials || (anySpecial && !toks.some(t => typeof wikiParseAttr==="function" && wikiParseAttr(t)))){
+    toks.forEach(t=>{
+     const sp = wikiParseSpecialToken(t);
+     if(sp) bulletBucket[bulletBucket.length-1].specials.push(sp);
+    });
+    continue;
+   }
   }
   if(!wikiLooksLikeBulletStart(toks) && !/^[0-3]\b/.test(line) && !/^\|?\s*[0-3]\b/.test(line)) continue;
   const row = wikiParseBulletRow(toks, curP);
@@ -19682,20 +19708,49 @@ function calculateSkillDamage(pack, rows, slots, context){
     allyActiveList.push({ allyActive, allySlots, prefix:(g.labelPrefix || "他キャラ") + "：" });
   });
  }catch(e){ console.warn("ally special skills collect", e); }
- const prio = context.specialSkillPriority || "stack";
- if(prio === "self"){
-  allyActiveList.forEach(x=>{
-   Object.keys(x.allyActive).forEach(name=>{
-    if(active[name] && active[name].enabled) delete x.allyActive[name];
-   });
+ // 特殊スキル競合の解決（スキルごとに優先設定）
+ const priorities = context.specialSkillPriorities || {};
+ const conflictSources = {}; // name -> [{id,label}]
+ Object.keys(active).forEach(name=>{
+  if(active[name] && active[name].enabled){
+   if(!conflictSources[name]) conflictSources[name] = [];
+   conflictSources[name].push({ id:"self", label:"自機" });
+  }
+ });
+ allyActiveList.forEach((x, idx)=>{
+  Object.keys(x.allyActive || {}).forEach(name=>{
+   if(!x.allyActive[name]) return;
+   if(!conflictSources[name]) conflictSources[name] = [];
+   const lab = String(x.prefix || x.labelPrefix || x.label || "他キャラ").replace(/：$/,"");
+   conflictSources[name].push({ id:"ally:"+idx, label: lab || ("他キャラ"+(idx+1)) });
   });
- }else if(prio === "ally"){
-  allyActiveList.forEach(x=>{
-   Object.keys(x.allyActive).forEach(name=>{
-    if(x.allyActive[name] && active[name]) delete active[name];
+ });
+ const specialSkillConflicts = [];
+ Object.keys(conflictSources).forEach(name=>{
+  const srcs = conflictSources[name];
+  if(!srcs || srcs.length < 2) return;
+  specialSkillConflicts.push({ name, sources: srcs });
+  const p = priorities[name] || "stack";
+  if(p === "stack") return;
+  if(p === "self"){
+   allyActiveList.forEach(x=>{ if(x.allyActive) delete x.allyActive[name]; });
+   return;
+  }
+  if(String(p).startsWith("ally:")){
+   const keepIdx = Number(String(p).slice(5));
+   if(active[name]) delete active[name];
+   allyActiveList.forEach((x, idx)=>{
+    if(idx !== keepIdx && x.allyActive) delete x.allyActive[name];
    });
-  });
- }
+   return;
+  }
+  if(p === "ally"){
+   if(active[name]) delete active[name];
+  }
+ });
+ // 後で result に載せるため options へ
+ try{ options._specialSkillConflicts = specialSkillConflicts; }catch(e){}
+
  // 自機の特殊スキル
  applyActiveSpecialEntries(active, { slots, sourcePrefix:"", allowField:true });
  // 他キャラの特殊スキル
@@ -19915,7 +19970,8 @@ function calculateSkillDamage(pack, rows, slots, context){
    skillMultiplier: context.effectsSynced ? 1 : multiplier("ダメージ")*(1+accumulated/100)};
  });
  return {...calculateAttackDamage(stats,configured,options),unsupported:[...missing],conversionNotes,boostGrazeNotes,hasPre:!!preEffects?.registered || Object.keys(preSpecials).length>0,
-  appliedRanks, appliedBonuses, appliedStatsDelta, appliedAbnormals, permanent, appliedBreakdown};
+  appliedRanks, appliedBonuses, appliedStatsDelta, appliedAbnormals, permanent, appliedBreakdown,
+  specialSkillConflicts: (typeof specialSkillConflicts !== "undefined" ? specialSkillConflicts : (options && options._specialSkillConflicts) || [])};
 }
 
 
@@ -20281,6 +20337,49 @@ function attackAttrList(attack){
 /** 属性ごとの相性マップから、その弾の affinity を決定 */
 
 /** フォームから敵iの弱点・耐性属性セットを取得 */
+
+/** 競合している特殊スキルだけ優先UIを表示 */
+function renderSpecialSkillPriorityPanel(form, conflicts, prevValues){
+ if(!form) return;
+ const panel = form.querySelector("[data-special-priority-panel]");
+ const list = form.querySelector("[data-special-priority-list]");
+ if(!panel || !list) return;
+ const items = Array.isArray(conflicts) ? conflicts : [];
+ if(!items.length){
+  panel.classList.add("hidden");
+  list.innerHTML = "";
+  return;
+ }
+ panel.classList.remove("hidden");
+ const prev = prevValues || {};
+ list.innerHTML = items.map(c=>{
+  const name = c.name;
+  const key = "ssp_"+name;
+  const cur = prev[key] || prev[name] || "stack";
+  const opts = [{ id:"stack", label:"すべて加算" }]
+   .concat((c.sources||[]).map(s=>({ id:s.id, label:s.label+"を優先" })));
+  // 重複 id 除去
+  const seen = new Set();
+  const uniq = opts.filter(o=>{ if(seen.has(o.id)) return false; seen.add(o.id); return true; });
+  return `<div style="margin:0 0 8px;padding:8px;border:1px solid rgba(0,86,179,.2);border-radius:8px;background:#fff;">
+   <div class="mini" style="font-weight:700;margin-bottom:4px;">${esc(name)}</div>
+   <div class="mini" style="margin-bottom:4px;color:#666;">競合：${esc((c.sources||[]).map(s=>s.label).join(" ／ "))}</div>
+   <select class="input" name="${esc(key)}" data-ssp-name="${esc(name)}">
+    ${uniq.map(o=>`<option value="${esc(o.id)}" ${cur===o.id?"selected":""}>${esc(o.label)}</option>`).join("")}
+   </select>
+  </div>`;
+ }).join("");
+}
+function collectSpecialSkillPriorities(form){
+ const map = {};
+ if(!form) return map;
+ form.querySelectorAll("select[name^='ssp_']").forEach(el=>{
+  const name = el.getAttribute("data-ssp-name") || String(el.name||"").replace(/^ssp_/,"");
+  if(name) map[name] = el.value;
+ });
+ return map;
+}
+
 function readEnemyAttrSets(form, index){
  const weak = [];
  const resist = [];
@@ -20538,12 +20637,11 @@ function renderAllySkillPickerHtml(excludeCharId){
   <details class="damage-ally-skills">
    <summary>他キャラクターのスキルを使用</summary>
    <p class="mini">先に特殊スキルを選ぶと、それを持つキャラが一覧表示されます。複数選択可。選んだ特殊スキル（共鳴・響奏など）と、選んだキャラのスキル1〜4のバフ／デバフを火力計算に加えます。</p>
-   <div class="mini" style="font-weight:700;margin:6px 0 4px;">同じ特殊スキルが自機にもあるとき</div>
-   <select class="input" name="specialSkillPriority" style="margin-bottom:8px;">
-    <option value="self">自機を優先</option>
-    <option value="ally">他キャラを優先</option>
-    <option value="stack">両方とも加算（従来）</option>
-   </select>
+   <div data-special-priority-panel class="hidden" style="margin:8px 0;padding:10px;border:1px solid rgba(0,86,179,.3);border-radius:10px;background:rgba(240,248,255,.85);">
+    <div class="mini" style="font-weight:700;color:#004085;margin-bottom:6px;">特殊スキルの競合（優先する側を選択）</div>
+    <p class="mini" style="margin:0 0 8px;color:#555;line-height:1.45;">自機と他キャラ、または他キャラ同士で同じ特殊スキルが有効なときだけ表示されます。スキルごとに優先を変えられます。</p>
+    <div data-special-priority-list></div>
+   </div>
    <div class="mini" style="font-weight:700;margin:6px 0 4px;">特殊スキルで絞り込み</div>
    <div data-ally-ss-list style="display:flex;flex-wrap:wrap;gap:4px;max-height:120px;overflow:auto;padding:4px 0;">${specialOpts}</div>
    <div class="mini" style="font-weight:700;margin:10px 0 4px;">対象キャラクター</div>
@@ -21223,7 +21321,9 @@ function openDamageCalculator(charId, attackKey, side){
   const userEditedKeys = [...form.querySelectorAll("input[name][data-user-edit='1']")].filter(el=>!el.closest(".damage-bullet")).map(el=>el.name);
   const allySpecialFilter = (typeof collectAllySpecialFilterFromForm==="function") ? collectAllySpecialFilterFromForm(form) : [];
   // 1st pass: 自動分を集計（フォーム未同期）。他キャラのスキル・特殊スキルもここで集計しないと、フォームに同期されず最終計算に入らない
-  const specialSkillPriority = values.specialSkillPriority || "stack";
+  const specialSkillPriorities = collectSpecialSkillPriorities(form);
+   values.specialSkillPriorities = specialSkillPriorities;
+   const specialSkillPriority = values.specialSkillPriority || "stack";
   // 他キャラ蓄積用ステ上書き
   try{
    allySkills.forEach(it=>{
@@ -21244,7 +21344,7 @@ function openDamageCalculator(charId, attackKey, side){
     if(m && values[k]) map[m[1]] = values[k];
    });
    return map;
-  })(),attack,attackKey,effectsSynced:false,abilities:pack.abilities,allySkills,allySpecialFilter,specialSkillPriority});
+  })(),attack,attackKey,effectsSynced:false,abilities:pack.abilities,allySkills,allySpecialFilter,specialSkillPriority,specialSkillPriorities});
   const forceSync = form.dataset.forceEffectSync === "1";
   form.dataset.forceEffectSync = "";
   syncDamageFormFields(form, probe, {force: forceSync, baseStats: pack.statsUnknown?{}:(pack.stats||{})});
@@ -21298,7 +21398,7 @@ function openDamageCalculator(charId, attackKey, side){
     if(m && values[k]) map[m[1]] = values[k];
    });
    return map;
-  })(),attack,attackKey,effectsSynced:true,abilities:pack.abilities,allySkills,allySpecialFilter,specialSkillPriority});
+  })(),attack,attackKey,effectsSynced:true,abilities:pack.abilities,allySkills,allySpecialFilter,specialSkillPriority,specialSkillPriorities});
 
   preNote.textContent = result.hasPre ? "攻撃前効果：自動計算の対象" : "";
    const convNote = body.querySelector("[data-ability-conv-note]");
@@ -21377,6 +21477,8 @@ function openDamageCalculator(charId, attackKey, side){
   output.textContent = (result.complete ? "ダメージ期待値： "+damageDisplay(result.total)
    : "計算できた弾の小計： "+damageDisplay(result.total)+"（未計算 "+result.missing+" 行）")
    + (multiNote ? "\n"+multiNote : "");
+  // 競合優先UI
+  try{ renderSpecialSkillPriorityPanel(form, result.specialSkillConflicts || [], values); }catch(e){}
   // 弱点付与の表示を敵カードへ
   try{
    const granted = [];
