@@ -15031,6 +15031,9 @@ function formatBonusPctSuffix(bonusPct){
 /** 範囲表記 2~3 / 2〜3 / 2-3 → 最大値を返す */
 function wikiTakeMaxRange(str){
  const s = String(str||"");
+ // n~2 / ？~3 / 1~3 → 最大値側を採用
+ const mVar = s.match(/(?:[nNｎＮ]|[？?]+|\d+(?:\.\d+)?)\s*[~～〜\-－]\s*(\d+(?:\.\d+)?)/);
+ if(mVar) return mVar[1];
  const m = s.match(/(\d+(?:\.\d+)?)\s*[~～〜\-－]\s*(\d+(?:\.\d+)?)/);
  if(m) return String(Math.max(Number(m[1]), Number(m[2])));
  const one = s.match(/(\d+(?:\.\d+)?)/);
@@ -15043,10 +15046,12 @@ function wikiParsePrePostEffectLine(line, bag){
  let s = String(line).trim();
  if(!s) return false;
  if(/^攻撃前効果|^攻撃後効果/.test(s)) return false;
- // 注釈のみの行は無視（効果文と同居する注釈は除去して続行）
- if(/^(?:\(?\s*)?(?:スペカレベル依存|変動なし|レベル別性能)\s*\)?$/.test(s)) return false;
- // 「(スペカレベル依存)味方全体の…」→ 括弧注釈を外して解析
- s = s.replace(/[（(]\s*(?:スペカレベル依存|変動なし|レベル別性能)\s*[）)]/g, " ").trim();
+ // 注釈のみの行は無視
+ if(/^(?:\(?\s*)?(?:スペカレベル依存|ブースト依存|変動なし|レベル別性能)\s*\)?(?:\s*(?:or|OR|／|\/|,|、)\s*(?:\(?\s*)?(?:スペカレベル依存|ブースト依存|変動なし|レベル別性能)\s*\)?)*$/.test(s)) return false;
+ // 「(スペカレベル依存)or(ブースト依存)or(変動なし)味方全体の…」→ 先頭注釈をまとめて除去
+ s = s.replace(/^(?:\s*[（(]?\s*(?:スペカレベル依存|ブースト依存|変動なし|レベル別性能)\s*[）)]?\s*(?:or|OR|／|\/|,|、)?\s*)+/i, "");
+ s = s.replace(/[（(]\s*(?:スペカレベル依存|ブースト依存|変動なし|レベル別性能)\s*[）)]/g, " ").trim();
+ s = s.replace(/^(?:or|OR|／|\/)\s*/i, "").trim();
  s = s.replace(/←.*$/, "").trim();
  if(!s) return false;
  if(/レベル別性能/.test(s) && !/段階|霊力|結界|回復|付与/.test(s)) return false;
@@ -15060,7 +15065,7 @@ function wikiParsePrePostEffectLine(line, bag){
  }
  // 結界異常付与
  {
-  const m = s.match(/結界異常[「『]([^」』]+)[」』].*?(\d+(?:\.\d+)?(?:\s*[~～〜\-－]\s*\d+(?:\.\d+)?)?)\s*枚/);
+  const m = s.match(/結界異常[「『]([^」』]+)[」』].*?((?:[nNｎＮ]|[？?]+|\d+(?:\.\d+)?)(?:\s*[~～〜\-－]\s*\d+(?:\.\d+)?)?)\s*枚/);
   if(m){
    let tgt = "相手単体";
    if(/味方全体/.test(s)) tgt = "味方全体";
@@ -15075,7 +15080,7 @@ function wikiParsePrePostEffectLine(line, bag){
  }
  // つよさ上昇・低下（発生率n%で追加効果+1 を bonusPct に）
  {
-  const m = s.match(/(自身|味方全体|相手単体|相手全体|対象)の([^\sを]+?)を\s*(\d+(?:\.\d+)?(?:\s*[~～〜\-－]\s*\d+(?:\.\d+)?)?)\s*段階\s*(アップ|ダウン|上昇|低下)/);
+  const m = s.match(/(自身|味方全体|相手単体|相手全体|対象)の([^\sを]+?)を\s*((?:[nNｎＮ]|[？?]+|\d+(?:\.\d+)?)(?:\s*[~～〜\-－]\s*\d+(?:\.\d+)?)?)\s*段階\s*(アップ|ダウン|上昇|低下)/);
   if(m){
    let tgt = m[1] === "対象" ? "相手単体" : m[1];
    let dir = /ダウン|低下/.test(m[4]) ? "ダウン" : "アップ";
@@ -15142,7 +15147,7 @@ function wikiImportPrePostEffects(a, raw, options){
   if(/レベル別性能|追加\s*累計|^P\b/.test(line) && /属性|弾幕/.test(line)){ mode = ""; continue; }
   if(/レベル別性能/.test(line)){ mode = ""; continue; }
   if(mode && /^[0-3]\b/.test(line) && /属性|\.jpg|陽気|陰気/.test(line)){ mode = ""; continue; }
-  if(/^(?:\(?\s*)?(?:スペカレベル依存|変動なし)\s*\)?$/.test(line)) continue;
+  if(/^(?:\(?\s*)?(?:スペカレベル依存|ブースト依存|変動なし)\s*\)?(?:\s*(?:or|OR|／|\/)\s*(?:\(?\s*)?(?:スペカレベル依存|ブースト依存|変動なし)\s*\)?)*$/.test(line)) continue;
   if(!mode){
    if(/^[・･]/.test(line) || /段階|付与|回復|上昇|増加|解除|アップ|ダウン/.test(line)) mode = "pre";
    else continue;
@@ -20844,15 +20849,32 @@ function renderEnemySlots(form){
   const resistKey = "enemyResist_"+i;
   const weakSet = new Set(prevWeak[weakKey] || []);
   const resistSet = new Set(prevResist[resistKey] || []);
+  const ATTR_CHIP_STYLE = {
+   "日":{bg:"#fff3e0",bd:"#fb8c00",fg:"#e65100",onBg:"#ffe0b2"},
+   "月":{bg:"#f3e5f5",bd:"#8e24aa",fg:"#6a1b9a",onBg:"#e1bee7"},
+   "火":{bg:"#ffebee",bd:"#e53935",fg:"#b71c1c",onBg:"#ffcdd2"},
+   "水":{bg:"#e3f2fd",bd:"#1e88e5",fg:"#0d47a1",onBg:"#bbdefb"},
+   "木":{bg:"#e8f5e9",bd:"#43a047",fg:"#1b5e20",onBg:"#c8e6c9"},
+   "金":{bg:"#fffde7",bd:"#f9a825",fg:"#f57f17",onBg:"#fff9c4"},
+   "土":{bg:"#efebe9",bd:"#6d4c41",fg:"#4e342e",onBg:"#d7ccc8"},
+   "星":{bg:"#e0f7fa",bd:"#00acc1",fg:"#006064",onBg:"#b2ebf2"},
+   "無":{bg:"#f5f5f5",bd:"#9e9e9e",fg:"#616161",onBg:"#e0e0e0"}
+  };
   const attrChips = (kind, set)=>{
    const attrs = (typeof ATTR!=="undefined"?ATTR:["日","月","火","水","木","金","土","星"]).filter(a=>a!=="無");
    return attrs.map(a=>{
     const on = set.has(a);
-    return `<label class="mini" style="display:inline-flex;align-items:center;gap:3px;padding:3px 8px;border:1px solid ${on?"#c45":"#ccc"};border-radius:999px;background:${on?"rgba(196,80,60,.12)":"#fff"};cursor:pointer;user-select:none;">
-      <input type="checkbox" name="${kind}_${i}" value="${a}" ${on?"checked":""} style="margin:0;">${a}
+    const st = ATTR_CHIP_STYLE[a] || ATTR_CHIP_STYLE["無"];
+    const bg = on ? st.onBg : st.bg;
+    const bd = st.bd;
+    const fw = on ? "700" : "500";
+    return `<label class="mini attr-chip" style="display:inline-flex;align-items:center;gap:3px;padding:3px 9px;border:1.5px solid ${bd};border-radius:999px;background:${bg};color:${st.fg};font-weight:${fw};cursor:pointer;user-select:none;">
+      <input type="checkbox" name="${kind}_${i}" value="${a}" ${on?"checked":""} style="margin:0;accent-color:${bd};">${a}
      </label>`;
    }).join("");
   };
+  const weakSummary = [...weakSet].join("・") || "なし";
+  const resistSummary = [...resistSet].join("・") || "なし";
   html += `<div class="char-extra-entry" style="margin:6px 0;padding:8px;border:1px solid rgba(160,130,70,.25);border-radius:8px;">
    <div class="mini" style="font-weight:700;">敵${i+1}</div>
    <div class="damage-grid">
@@ -20860,14 +20882,17 @@ function renderEnemySlots(form){
     <label>陰防<input class="input" type="number" name="enemyYin_${i}" value="${esc(xi)}" min="1"></label>
     <label>注目Rank<input class="input" type="number" name="enemyFocus_${i}" value="${esc(fi)}" min="-10" max="10" step="1" title="全体攻撃のダメージ配分に使用"></label>
    </div>
-   <div style="margin-top:8px;">
-    <div class="mini" style="font-weight:700;margin-bottom:4px;">弱点属性（複数可・この属性の弾が有利×2）</div>
-    <div class="row" style="gap:6px;flex-wrap:wrap;" data-enemy-weak="${i}">${attrChips("enemyWeak", weakSet)}</div>
-    <div class="mini" style="font-weight:700;margin:8px 0 4px;">耐性属性（複数可・この属性の弾が不利×0.5）</div>
-    <div class="row" style="gap:6px;flex-wrap:wrap;" data-enemy-resist="${i}">${attrChips("enemyResist", resistSet)}</div>
-    <p class="mini" style="margin:6px 0 0;color:#666;">無属性バレットは対象外。スキルの「弱点付与」で付与された属性も弱点に加算されます。</p>
-    <div class="mini" data-enemy-granted-weak="${i}" style="margin-top:4px;color:#0056b3;"></div>
-   </div>
+   <details class="enemy-attr-details" style="margin-top:8px;border:1px dashed rgba(160,130,70,.35);border-radius:8px;padding:6px 8px;background:rgba(255,252,245,.7);">
+    <summary style="cursor:pointer;font-size:12px;font-weight:700;color:#333;user-select:none;">弱点・耐性属性 <span class="mini" style="font-weight:500;color:#666;">（弱点:${esc(weakSummary)}／耐性:${esc(resistSummary)}）</span></summary>
+    <div style="margin-top:8px;">
+     <div class="mini" style="font-weight:700;margin-bottom:4px;">弱点属性（複数可・有利×2）</div>
+     <div class="row" style="gap:6px;flex-wrap:wrap;" data-enemy-weak="${i}">${attrChips("enemyWeak", weakSet)}</div>
+     <div class="mini" style="font-weight:700;margin:8px 0 4px;">耐性属性（複数可・不利×0.5）</div>
+     <div class="row" style="gap:6px;flex-wrap:wrap;" data-enemy-resist="${i}">${attrChips("enemyResist", resistSet)}</div>
+     <p class="mini" style="margin:6px 0 0;color:#666;">無属性バレットは対象外。スキルの「弱点付与」で付与された属性も弱点に加算されます。</p>
+     <div class="mini" data-enemy-granted-weak="${i}" style="margin-top:4px;color:#0056b3;"></div>
+    </div>
+   </details>
    ${i===0?`<p class="mini" style="margin:4px 0 0;color:#666;">※注目：全体攻撃時の被ダメ割合。(+は(1+0.3R)^3、−は(1/(1+0.3|R|))^1.5 で配分)</p>`:""}
   </div>`;
  }
@@ -21090,28 +21115,8 @@ function openDamageCalculator(charId, attackKey, side){
      <label class="damage-check" style="align-self:end"><input type="checkbox" name="enemyDebuffShared" checked>デバフ・Rankを全員共通</label>
      <p class="mini" style="grid-column:1/-1;margin:0">共通ONのとき敵Rank補正は全員に適用。OFFにしても入力値は消えません。</p>
      <div data-enemy-slots style="grid-column:1/-1"></div>
-     <p class="mini" style="grid-column:1/-1;color:#0056b3;">各敵カードで弱点属性・耐性属性を複数指定できます。スキル「弱点付与」の属性も弱点に加算されます。表示ダメージの基準は敵1です。</p>
-     <label style="grid-column:1 / -1">属性相性の詳細モード
-      <select class="input" name="affinityMode">
-       <option value="bulk">一括（敵の弱点設定を使う）</option>
-       <option value="perAttr">属性ごと（弾属性別に上書き）</option>
-      </select>
-     </label>
-     <label class="hidden" style="grid-column:1 / -1" data-affinity-bulk>基準相性（非表示・敵1と同期）
-      <select class="input" name="affinity">${affinityOptions}</select>
-     </label>
-     <div style="grid-column:1 / -1" data-affinity-per class="hidden">
-      <div class="mini" style="font-weight:700;margin-bottom:4px;">属性ごとの相性（ショット・スペカ内の属性）</div>
-      <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:6px;">
-       <button type="button" class="btn-sm" data-attr-aff-preset="good">すべて有利</button>
-       <button type="button" class="btn-sm" data-attr-aff-preset="bad">すべて不利</button>
-       <button type="button" class="btn-sm" data-attr-aff-preset="neutral">すべて等倍</button>
-      </div>
-      <div data-attr-affinity-list class="damage-grid"></div>
-      <p class="mini" style="margin:4px 0 0;color:#666;">無属性弾は常に等倍（有利・不利の対象外）。能力の有利/不利ダメアップは対応する相性のときだけ乗算されます。</p>
-     </div>
+     <p class="mini" style="grid-column:1/-1;color:#0056b3;">各敵の「弱点・耐性」を開いて属性を指定できます。スキル「弱点付与」の属性も弱点に加算されます。表示ダメージの基準は敵1です。</p>
      <label class="damage-check"><input type="checkbox" name="fullBreak">フルブレイク</label>
-     <label class="damage-check"><input type="checkbox" name="ignoreEnemyDefense">敵の陽防・陰防を無視</label>
      <label>全体攻撃耐性（段階）
       <input class="input" type="number" name="enemyAoeResist" value="0" min="0" max="10" step="1" title="1段階あたり30%。全体被ダメ低下／単体被ダメ上昇">
      </label>
@@ -21225,8 +21230,8 @@ function openDamageCalculator(charId, attackKey, side){
    const manual = card.querySelector('[name="bulletAffinity"]').value === "manual";
    card.querySelector('[name="element"]').disabled = !manual;
   });
-   const ignoreEnemyDefense = !!(formNamedElement(form,"ignoreEnemyDefense")||{}).checked;
-   for(const key of ["enemyYang","enemyYin"]) formNamedElements(form,key).forEach(el=>{ el.disabled = ignoreEnemyDefense; });
+   // 敵の防御無視オプションは廃止
+
   // hidden / 空の number はブラウザによって invalid になることがあるので、表示中かつ値ありのみ検査
   const bad = [...form.querySelectorAll("input")].find(el=>{
    if(el.disabled || el.type === "hidden") return false;
