@@ -386,6 +386,12 @@ body.theme-dark #damageCalculator a{color:#a8ceff}
 .spell-effect-lines > *::before{content:"・";position:absolute;inset-inline-start:0}
 .spell-effect-lines > .tag{display:table;margin-inline-start:1em}
 .spell-effect-lines > .tag::before{inset-inline-start:-1em;color:var(--lw-ink)}
+
+.skill-slot-special .skill-effect-text{
+ display:block;position:relative;padding-inline-start:0;margin:2px 0;
+}
+/* ダメージ計算など外側で・を付ける場合と二重にしない */
+.skill-slot-special > .skill-effect-text{padding-inline-start:0}
 .skill-slot-special > :is(.skill-detail-line,.tag){
  display:block;position:relative;padding-inline-start:1em;margin:2px 0 !important;
 }
@@ -9681,15 +9687,51 @@ function projectSpecialSkills(ss, matches, asXc = false){
 }
 const SPECIAL_SPELL_LOC_RE = /^(spell1|spell2|lastWord):(pre|post)$/;
 /** 特殊スキル1行：丸タグではなく中点付きテキスト（スキル欄と同系統） */
+
+/** 特殊スキルの発動箇所ラベル（スキル1・スペカ1 など） */
+function collectSpecialActivationLabels(d){
+ const out = [];
+ const seen = new Set();
+ const add = (s)=>{
+  s = String(s || "").trim();
+  if(!s || seen.has(s)) return;
+  seen.add(s);
+  out.push(s);
+ };
+ if(!d || typeof d !== "object") return out;
+ try{
+  const locs = typeof getActivationLocations === "function" ? getActivationLocations(d) : [];
+  (locs || []).forEach(loc=>{
+   const mapped = (typeof ACT_LOC_TO_SOURCE !== "undefined" && ACT_LOC_TO_SOURCE[loc]) ? ACT_LOC_TO_SOURCE[loc] : loc;
+   add(mapped);
+  });
+ }catch(e){}
+ if(d.source) add(d.source);
+ (Array.isArray(d.list) ? d.list : []).forEach(it=>{ if(it && it.source) add(it.source); });
+ return out;
+}
 function specialSkillDetailLineHtml(name, detailText, matched, options){
  options = options || {};
- // 特殊スキル名は付けず、中点＋効果文のみ（スキル欄と同じ）
- const detail = String(detailText || "").trim();
- let body = detail || String(name || "").trim();
+ // 先頭の・はここでは1つだけ（呼び出し側で重ねない）
+ let detail = String(detailText || "").trim().replace(/^[・･]\s*/, "");
+ const nm = String(name || "").trim();
+ let body = detail;
+ if(options.showSpecialName && nm){
+  let locPart = "";
+  if(options.showActivationLabel){
+   const panel = (options.specialSkillsRoot && options.specialSkillsRoot[nm]) || options._ssPanel || null;
+   const labs = typeof collectSpecialActivationLabels === "function" ? collectSpecialActivationLabels(panel) : [];
+   if(labs.length) locPart = "（発動：" + labs.join("・") + "）";
+  }
+  body = detail ? ("【" + nm + "】" + locPart + detail) : ("【" + nm + "】" + locPart);
+ }else if(!body){
+  body = nm;
+ }
  if(!body) return "";
  const cls = matched ? "skill-effect-text skill-effect-match" : "skill-effect-text";
  const colored = (typeof colorizeEffectText === "function") ? colorizeEffectText(body) : (typeof esc === "function" ? esc(body) : body);
- return `<div class="${cls}" style="margin:2px 0;line-height:1.55;">・${colored}</div>`;
+ const bullet = options.noBullet ? "" : "・";
+ return `<div class="${cls}" style="margin:2px 0;line-height:1.55;">${bullet}${colored}</div>`;
 }
 function formatSpecialSkillsHtml(ss, opts){
  const options = opts || {};
@@ -9706,6 +9748,7 @@ function formatSpecialSkillsHtml(ss, opts){
  return formatSpecialSkillsContent(src, options);
 }
 function formatSpecialSkillsContent(ss, options){
+ options = Object.assign({}, options || {}, { specialSkillsRoot: ss });
  const parts = [];
  const charFilters = selected.char || [];
  const filterBySearch = !!options.filterBySearch;
@@ -20707,11 +20750,11 @@ function buildDamageSkillDetailBody(pack, skillIndex, skillObj){
    const lines = tmp.querySelectorAll(".skill-detail-line, .skill-effect-text");
    if(lines.length){
     lines.forEach(line=>{
-     const t = (line.textContent||"").replace(/\s+/g," ").trim();
+     let t = (line.textContent||"").replace(/\s+/g," ").trim().replace(/^[・･]+\s*/, "");
      if(t) bodyParts.push(`<div class="mini">・${esc(t)}</div>`);
     });
    }else{
-    const t = (tmp.textContent||"").replace(/\s+/g," ").trim();
+    let t = (tmp.textContent||"").replace(/\s+/g," ").trim().replace(/^[・･]+\s*/, "");
     if(t) bodyParts.push(`<div class="mini">・${esc(t)}</div>`);
    }
   }
@@ -22216,7 +22259,12 @@ function openModal(id){
  const body = document.getElementById("modalBody");
  const vm = getViewModel(c);
  const ss = vm.specialSkills || {};
- const specialSkillsHtml = formatSpecialSkillsHtml(ss, { emptyText:'<span class="muted">なし</span>' });
+ const specialSkillsHtml = formatSpecialSkillsHtml(ss, {
+  emptyText:'<span class="muted">なし</span>',
+  showSpecialName: true,
+  showActivationLabel: true,
+  hideActivationSource: false
+ });
  const sideLabel = vm.rebirth ? (vm.side === "after" ? "転生後" : "転生前") : "";
 
  const showModalTip = vm.rebirth && shouldShowRebirthTip();
@@ -25291,22 +25339,15 @@ function bindBgmSkillsTraitsForm(){
   }
  });
 }
-function formatLocatedSpecialSkillsHtml(ss, location){
- const html = formatSpecialSkillsHtml(ss, { activationLocation:location, hideActivationSource:true, emptyText:"" });
- const template = document.createElement("template");
- template.innerHTML = html;
- template.content.querySelectorAll(".skill-detail-line").forEach(line=>{
-  const label = [...line.children].find(el=>el.classList.contains("tag") && !el.classList.contains("xc-partner-link"));
-  if(!label) return;
-  // 効果文または対応キャラがある場合だけ名前を取り除く。
-  const hasEffect = [...line.children].some(el=>el !== label && (
-   el.classList.contains("xc-partner-link") || (!el.classList.contains("tag") && el.textContent.trim())
-  ));
-  if(!hasEffect) return;
-  if(label.classList.contains("hl-match")) line.classList.add("skill-effect-match","hl-match");
-  label.remove();
- });
- return template.innerHTML;
+function formatLocatedSpecialSkillsHtml(ss, location, extraOpts){
+ // スキル枠内は通常効果と同じく中点＋効果文のみ（名前は特殊スキル欄で表示）
+ const html = formatSpecialSkillsHtml(ss, Object.assign({
+  activationLocation: location,
+  hideActivationSource: true,
+  showSpecialName: false,
+  emptyText: ""
+ }, extraOpts || {}));
+ return html;
 }
 function formatBgmSkillsTraitsHtml(pack, opts){
  if(!pack) return "";
