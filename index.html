@@ -9733,6 +9733,120 @@ function specialSkillDetailLineHtml(name, detailText, matched, options){
  const bullet = options.noBullet ? "" : "・";
  return `<div class="${cls}" style="margin:2px 0;line-height:1.55;">${bullet}${colored}</div>`;
 }
+
+/** 発動箇所の表示見出し（強調用） */
+function formatSpecialActivationHeader(source){
+ let s = String(source || "").trim();
+ if(!s) return "発動箇所未設定";
+ // 内部キー → 表示
+ const map = {
+  "スキル1":"スキル1", "スキル2":"スキル2", "スキル3":"スキル3", "スキル4":"スキル4",
+  "skill1":"スキル1", "skill2":"スキル2", "skill3":"スキル3", "skill4":"スキル4",
+  "スペルカード1・効果前":"スペルカード1攻撃前", "スペルカード1・効果後":"スペルカード1攻撃後",
+  "スペルカード2・効果前":"スペルカード2攻撃前", "スペルカード2・効果後":"スペルカード2攻撃後",
+  "LASTWORD・効果前":"LASTWORD攻撃前", "LASTWORD・効果後":"LASTWORD攻撃後",
+  "spell1:pre":"スペルカード1攻撃前", "spell1:post":"スペルカード1攻撃後",
+  "spell2:pre":"スペルカード2攻撃前", "spell2:post":"スペルカード2攻撃後",
+  "lastWord:pre":"LASTWORD攻撃前", "lastWord:post":"LASTWORD攻撃後"
+ };
+ if(map[s]) return map[s];
+ if(typeof ACT_LOC_TO_SOURCE !== "undefined" && ACT_LOC_TO_SOURCE[s]) s = ACT_LOC_TO_SOURCE[s];
+ if(map[s]) return map[s];
+ s = s.replace(/・効果前$/,"攻撃前").replace(/・効果後$/,"攻撃後");
+ return s;
+}
+function specialActivationSortKey(label){
+ const order = [
+  "スキル1","スキル2","スキル3","スキル4",
+  "スペルカード1攻撃前","スペルカード1攻撃後",
+  "スペルカード2攻撃前","スペルカード2攻撃後",
+  "LASTWORD攻撃前","LASTWORD攻撃後",
+  "発動箇所未設定"
+ ];
+ const i = order.indexOf(label);
+ return i >= 0 ? i : 100 + String(label).charCodeAt(0);
+}
+/**
+ * キャラ詳細用：発動箇所ごとに見出し＋効果文
+ * スキル3
+ * ・効果
+ * ・効果
+ * LASTWORD攻撃前
+ * ・効果
+ */
+function formatSpecialSkillsGroupedByLocation(ss, options){
+ options = options || {};
+ const src = normalizeSpecialSkillsObject(ss);
+ const groups = new Map(); // header -> [lineHtml]
+ const ensure = (h)=>{
+  if(!groups.has(h)) groups.set(h, []);
+  return groups.get(h);
+ };
+ const pushLines = (header, name, detailText)=>{
+  const h = formatSpecialActivationHeader(header);
+  String(detailText || "").split(/\n/).forEach(line=>{
+   const t = String(line || "").trim().replace(/^[・･]\s*/, "");
+   if(!t) return;
+   // 名前は出さず効果のみ
+   const html = specialSkillDetailLineHtml(name, t, false, { showSpecialName:false, noBullet:false });
+   if(html) ensure(h).push(html);
+  });
+ };
+ (typeof SPECIAL_SKILLS !== "undefined" ? SPECIAL_SKILLS : Object.keys(src)).forEach(name=>{
+  if(name === "禁止解除" && typeof hasDisplayableBanRelease === "function" && !hasDisplayableBanRelease(src[name])) return;
+  const d = src[name];
+  if(!d || !d.enabled){
+   if((name === "永続バフ" || name === "永続デバフ") && Array.isArray(d?.list) && d.list.some(Boolean)){
+    /* keep */
+   }else return;
+  }
+  // 行ごとに発動箇所が違う場合（list）
+  if(Array.isArray(d.list) && d.list.length && (typeof isRowSourceSpecialSkill === "function" ? isRowSourceSpecialSkill(name) : true)){
+   let any = false;
+   d.list.forEach(item=>{
+    if(!item) return;
+    const panel = { ...d, list:[item], source: item.source || d.source };
+    if(item.activationLocations) panel.activationLocations = item.activationLocations;
+    if(item.activationLocation) panel.activationLocation = item.activationLocation;
+    let detail = "";
+    try{
+     detail = formatSpecialSkillDetailText(name, panel, { hideActivationSource:true }) || "";
+    }catch(e){ detail = ""; }
+    if(!detail) return;
+    any = true;
+    const labs = collectSpecialActivationLabels(panel);
+    const header = labs[0] || "発動箇所未設定";
+    pushLines(header, name, detail);
+   });
+   if(any) return;
+  }
+  let detail = "";
+  try{
+   detail = formatSpecialSkillDetailText(name, d, { hideActivationSource:true }) || "";
+  }catch(e){ detail = ""; }
+  if(!detail && name) detail = "";
+  if(!detail && !d.enabled) return;
+  // 詳細が空でも有効なら名前だけ
+  if(!detail) detail = name;
+  const labs = collectSpecialActivationLabels(d);
+  if(labs.length){
+   labs.forEach(lab=> pushLines(lab, name, detail));
+  }else{
+   pushLines("発動箇所未設定", name, detail);
+  }
+ });
+ const headers = [...groups.keys()].sort((a,b)=> specialActivationSortKey(a) - specialActivationSortKey(b));
+ if(!headers.length) return options.emptyText || '<span class="muted">なし</span>';
+ return headers.map(h=>{
+  const lines = groups.get(h) || [];
+  if(!lines.length) return "";
+  return `<div class="special-skill-loc-group" style="margin:0 0 12px;">
+   <div class="special-skill-loc-head" style="font-weight:800;font-size:13px;color:#9c2b2b;margin:0 0 4px;letter-spacing:.02em;">${typeof esc==="function"?esc(h):h}</div>
+   ${lines.join("")}
+  </div>`;
+ }).join("");
+}
+
 function formatSpecialSkillsHtml(ss, opts){
  const options = opts || {};
  const src = normalizeSpecialSkillsObject(ss);
@@ -16600,12 +16714,72 @@ function fillEmptySkillsBetweenVariants(){
  }
  return changed;
 }
+
+/** Gamerch系テキストの正規化（スキル・特性共通） */
+function normalizeGamerchSkillTraitText(raw){
+ let s = String(raw || "");
+ // 全角数字・記号
+ s = s.replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
+ s = s.replace(/％/g, "%").replace(/．/g, ".");
+ // CT:4 → （再使用ターン数4）
+ s = s.replace(/CT\s*[：:]\s*(\d+)/gi, "（再使用ターン数$1）");
+ // 連結された スキルN / 特性N を改行で分割
+ s = s.replace(/(スキル\s*[1-4])/g, "\n$1");
+ s = s.replace(/(特性\s*[1-3])/g, "\n$1");
+ // タブをスペースに
+ s = s.replace(/\t+/g, "\t");
+ return s.trim();
+}
+function isWikiSkillEffectLine(line){
+ const t = String(line || "").trim();
+ if(!t) return false;
+ if(/^[・･]/.test(t)) return true;
+ if(/^CT\s*[：:]/i.test(t)) return false;
+ if(/^スキル\s*[1-4]/i.test(t)) return false;
+ if(/^特性\s*[1-3]/i.test(t)) return false;
+ if(/再使用(?:ターン数?|T)?\s*[：:]?\s*\d+/.test(t) && t.length < 24) return false;
+ // 効果っぽいキーワード
+ if(/結界異常|段階|付与|上昇|回復|増加|解除|ファスト|チャージ|霊力|体力|禁止|つよさ|アップ|ダウン|低下|ブレイク|ダメージを\s*\d/.test(t)) return true;
+ return false;
+}
+function parseGamerchTraitEntry(line){
+ let s = String(line || "").trim();
+ if(!s) return null;
+ s = s.replace(/^特性\s*[1-3]\s*[：:．.\s]*/i, "").trim();
+ if(!s) return null;
+ // 発生率を末尾から分離
+ let chance = "";
+ const cm = s.match(/[【\[]\s*発生率\s*(\d+(?:\.\d+)?)\s*%\s*[】\]]|\b発生率\s*(\d+(?:\.\d+)?)\s*%\s*$/);
+ if(cm){
+  chance = cm[1] || cm[2] || "";
+  s = s.replace(cm[0], "").trim();
+ }
+ // 名前と効果：発動条件キーワードの直前までを名前
+ const m = s.match(/^(.+?)([？?]?\s*)((?:攻撃された(?:時|後)?|ターン開始時|被弾時|体力\s*\d).+)$/);
+ if(m){
+  return {
+   name: m[1].replace(/[？?\s]+$/g, "").trim(),
+   effect: m[3].trim() + (chance ? ` [発生率${chance}%]` : ""),
+   chance
+  };
+ }
+ // 効果キーワードが無い場合は全体を名前扱い
+ return { name: s.replace(/[？?\s]+$/g, "").trim(), effect: chance ? `[発生率${chance}%]` : "", chance };
+}
+
 function importWikiIntoSkills(text){
  const maxSk = charSkillSlotCount();   // 3（PHフェスは4）
  const toHalfDigits = t=>String(t).replace(/[０-９]/g, c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0));
- const raw = String(text||"")
+ let raw = normalizeGamerchSkillTraitText(String(text||""))
   .replace(/(再使用(?:ターン数?|T)?\s*[：:]?\s*)([０-９]+)/g,(m,prefix,n)=>prefix+toHalfDigits(n))
   .replace(/(Lv\.?\s*)([０-９]+)/gi,(m,prefix,n)=>prefix+toHalfDigits(n)).trim();
+ // 特性ブロックはスキル取込から外す（必要なら後で特性取込へ）
+ let traitTail = "";
+ const traitSplit = raw.search(/\n\s*特性\s*[1-3]/i);
+ if(traitSplit >= 0){
+  traitTail = raw.slice(traitSplit).trim();
+  raw = raw.slice(0, traitSplit).trim();
+ }
  if(!raw){ alert("テキストが空です。"); return { ok:false }; }
  if(!(activeCharExtraPack || beforePack)){ alert("編集中のキャラがありません。"); return { ok:false }; }
  const CD_RE = /[（(［\[【]?\s*再使用(?:ターン数?|T)?\s*[：:]?\s*(\d+)\s*(?:ターン|T)?\s*[）)］\]】]?/;
@@ -16613,9 +16787,10 @@ function importWikiIntoSkills(text){
  const lines = raw
   .replace(/[ \t　]+(?=(?:Lv\.?\s*10\b|改\s*[（(［\[【]?\s*再使用|改\s*$))/gi,"\n")
   .replace(/([^\n])[ \t　]+(?=\[?\s*発生率)/g,"$1\n")
-  .split(/\r?\n|\t+/).map(x=>x.trim()).filter(Boolean)
+  .split(/\r?\n/).map(x=>x.trim()).filter(Boolean)
   .map(x=>{
-   const t = toHalfDigits(x).replace(/％/g,"%").replace(/．/g,".");
+   // スキルN\t名前 → 名前行として扱うが番号は維持
+   let t = toHalfDigits(x).replace(/％/g,"%").replace(/．/g,".");
    return t;
   });
  const skills = [];
@@ -16654,17 +16829,40 @@ function importWikiIntoSkills(text){
    continue;
   }
   if(/^[・･]/.test(line)){ addEffect(line); continue; }
+  // Gamerch: CT:4 / （再使用ターン数4）だけの行
+  if(/^(?:CT\s*[：:]?\s*\d+|[（(［\[【]?\s*再使用(?:ターン数?|T)?\s*[：:]?\s*\d+\s*(?:ターン|T)?\s*[）)］\]】]?)$/i.test(line)){
+   const cd = line.match(/(\d+)/); if(cur && cd) cur[mode === "pre" ? "cooldown" : mode+"Cd"] = cd[1];
+   continue;
+  }
   if(/^[（(［\[【]?\s*再使用(?:ターン数?|T)?\s*[：:]?\s*\d+\s*(?:ターン|T)?\s*[）)］\]】]?$/.test(line)){
    const cd = line.match(CD_RE); if(cur && cd) cur[mode === "pre" ? "cooldown" : mode+"Cd"] = cd[1];
    continue;
   }
-  if(/^(P\b|属性|弾幕|レベル別|攻撃前|攻撃後|スキル性能|効果)/.test(line)) continue;
+  // Gamerch: スキル1\t超法則的すぎる弓
+  {
+   const sm = line.match(/^スキル\s*([1-4])\s*[：:．.\t\s]+(.+)$/i);
+   if(sm){
+    flush();
+    const name = sm[2].replace(CD_RE,"").trim();
+    const cd = line.match(CD_RE);
+    if(name){
+     cur={name,cooldown:cd?cd[1]:"",preEffects:[],levelEffects:[],kaiEffects:[],levelPresent:false,kaiPresent:false,levelCd:"",kaiCd:"",slot:Number(sm[1])};
+    }
+    continue;
+   }
+  }
+  // 効果行（・無しの Gamerch 形式）
+  if(cur && typeof isWikiSkillEffectLine === "function" && isWikiSkillEffectLine(line)){
+   addEffect(line);
+   continue;
+  }
+  if(/^(P\b|属性|弾幕|レベル別|攻撃前|攻撃後|スキル性能|効果|特性)/.test(line)) continue;
   // 空に近い括弧だけは無視
   if(/^[\(（\[【\)）\]】\s]+$/.test(line)) continue;
   flush();
   const cd = line.match(CD_RE);
   const name = line.replace(CD_RE,"").replace(/[（(\s：:]+$/," ").trim();
-  if(name && !isBonusLine(name) && !/^発生率/.test(name)){
+  if(name && !isBonusLine(name) && !/^発生率/.test(name) && !/^スキル\s*[1-4]/i.test(name)){
    cur={name,cooldown:cd?cd[1]:"",preEffects:[],levelEffects:[],kaiEffects:[],levelPresent:false,kaiPresent:false,levelCd:"",kaiCd:""};
   }
  }
@@ -16754,7 +16952,15 @@ function importWikiIntoSkills(text){
   fillBgmSkillsTraitsForm(editingPack);
  }
  try{ const p=document.getElementById("wikiSkillsPaste"); if(p) p.value=""; }catch(e){}
- return {ok:true,count:Math.min(maxSk,skills.length),maxSkills:maxSk,totalFound:skills.length,rebirthImported:hasKai||(rebirthEnabled && needBothSides)};
+ // 同じ貼り付けに特性が含まれていれば続けて取り込む
+ let traitCount = 0;
+ if(traitTail && typeof importWikiIntoTraits === "function"){
+  try{
+   const tr = importWikiIntoTraits(traitTail, { quiet:true, fromSkills:true });
+   if(tr && tr.ok) traitCount = tr.count || 0;
+  }catch(e){ console.warn(e); }
+ }
+ return {ok:true,count:Math.min(maxSk,skills.length),maxSkills:maxSk,totalFound:skills.length,rebirthImported:hasKai||(rebirthEnabled && needBothSides),traitCount};
 }
 
 
@@ -22259,12 +22465,9 @@ function openModal(id){
  const body = document.getElementById("modalBody");
  const vm = getViewModel(c);
  const ss = vm.specialSkills || {};
- const specialSkillsHtml = formatSpecialSkillsHtml(ss, {
-  emptyText:'<span class="muted">なし</span>',
-  showSpecialName: true,
-  showActivationLabel: true,
-  hideActivationSource: false
- });
+ const specialSkillsHtml = (typeof formatSpecialSkillsGroupedByLocation === "function")
+  ? formatSpecialSkillsGroupedByLocation(ss, { emptyText:'<span class="muted">なし</span>' })
+  : formatSpecialSkillsHtml(ss, { emptyText:'<span class="muted">なし</span>', showSpecialName:true, showActivationLabel:true });
  const sideLabel = vm.rebirth ? (vm.side === "after" ? "転生後" : "転生前") : "";
 
  const showModalTip = vm.rebirth && shouldShowRebirthTip();
@@ -25170,18 +25373,45 @@ function wikiTraitVariantLine(raw, after){
   .replace(values, (_,first,u,groups,finalUnit)=>project(first,u,groups,finalUnit));
  return { line, changed };
 }
-function importWikiIntoTraits(text){
- const raw = String(text||"").trim();
- if(!raw){ alert("テキストが空です。"); return { ok:false }; }
+function importWikiIntoTraits(text, opts){
+ const options = opts || {};
+ const quiet = !!options.quiet;
+ let raw = normalizeGamerchSkillTraitText(String(text||"")).trim();
+ if(!raw){ if(!quiet) alert("テキストが空です。"); return { ok:false }; }
  const pack = activeCharExtraPack || beforePack;
- if(!pack){ alert("編集中のキャラがありません。"); return { ok:false }; }
+ if(!pack){ if(!quiet) alert("編集中のキャラがありません。"); return { ok:false }; }
  ensureCharExtra(pack);
+ // Gamerch: 1行に特性が連結されている場合も改行済み。さらに 特性N で分割
  const lines = raw.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
  const traits = [];
  const afterTraits = [];
  let hasVariants = false;
  let unparsed = 0;
+ const pushTrait = (name, effectLine)=>{
+  const nm = wikiTraitNorm(name) || String(name||"").trim();
+  if(!nm) return;
+  const tr = { ...createEmptyTrait(), name: nm };
+  const trA = { ...createEmptyTrait(), name: nm };
+  if(effectLine){
+   const before = wikiTraitVariantLine(effectLine, false);
+   const after = wikiTraitVariantLine(effectLine, true);
+   if(after.changed) hasVariants = true;
+   if(!wikiParseTraitEffectLine(before.line, tr)) unparsed++;
+   if(!wikiParseTraitEffectLine(after.line, trA)) unparsed++;
+  }
+  traits.push(tr);
+  afterTraits.push(trA);
+ };
  for(const line of lines){
+  // Gamerch: 特性1名前？効果【発生率100%】
+  if(/^特性\s*[1-3]/i.test(line) || (typeof parseGamerchTraitEntry === "function" && /攻撃された|ターン開始|被弾|発生率/.test(line) && traits.length < 3 && !/^[・･]/.test(line) && line.length > 12)){
+   const entry = typeof parseGamerchTraitEntry === "function" ? parseGamerchTraitEntry(line) : null;
+   if(entry && entry.name){
+    if(entry.chance && !/発生率/.test(entry.effect||"")) entry.effect = (entry.effect||"") + ` [発生率${entry.chance}%]`;
+    pushTrait(entry.name, entry.effect || "");
+    continue;
+   }
+  }
   if(/^[・･]/.test(line)){
    if(!traits.length) continue;
    const before = wikiTraitVariantLine(line, false);
@@ -25192,14 +25422,24 @@ function importWikiIntoTraits(text){
    if(!beforeParsed || !afterParsed) unparsed++;
    continue;
   }
+  // 効果のみの行（直前の特性へ）
+  if(traits.length && /攻撃された|ターン開始|被弾|段階|上昇|ダウン|ダメージ/.test(line) && !/^特性/.test(line)){
+   const before = wikiTraitVariantLine(line, false);
+   const after = wikiTraitVariantLine(line, true);
+   if(after.changed) hasVariants = true;
+   if(!wikiParseTraitEffectLine(before.line, traits.at(-1))) unparsed++;
+   if(!wikiParseTraitEffectLine(after.line, afterTraits.at(-1))) unparsed++;
+   continue;
+  }
   const name = wikiTraitNorm(line);
   if(!name) continue;
   if(/^(特性|特性名|特技|性能|効果|発動条件)$/.test(name)) continue;
+  if(/^特性\s*[1-3]/i.test(name)) continue;
   traits.push({ ...createEmptyTrait(), name });
   afterTraits.push({ ...createEmptyTrait(), name });
  }
  const out = traits.slice(0,3);
- if(!out.length){ alert("特性を検出できませんでした。特性名の行と「・」で始まる効果行を貼り付けてください。"); return { ok:false }; }
+ if(!out.length){ if(!quiet) alert("特性を検出できませんでした。特性名の行と「・」で始まる効果行を貼り付けてください。"); return { ok:false }; }
  const count = out.length;
  while(out.length < 3) out.push(createEmptyTrait());
  while(afterTraits.length < 3) afterTraits.push(createEmptyTrait());
@@ -25267,8 +25507,8 @@ function bindBgmSkillsTraitsForm(){
     const st = document.getElementById("wikiSkillsImportStatus");
     const r = importWikiIntoSkills(ta ? ta.value : "");
     if(r && r.ok){
-     if(st) st.textContent = "取込完了: スキル"+r.count+"件（検出"+r.totalFound+"）"+(r.rebirthImported ? "／転生前・転生後" : "")+(r.totalFound > r.count ? "／"+(r.count+1)+"件目以降は取り込めません（スキル4はレアリティPHフェスのみ）" : "");
-     alert("スキルを取り込みました（"+r.count+"件）"+(r.rebirthImported ? "\nLv.10と改をそれぞれ転生前・転生後に反映しました。" : ""));
+     if(st) st.textContent = "取込完了: スキル"+r.count+"件（検出"+r.totalFound+"）"+(r.rebirthImported ? "／転生前・転生後" : "")+(r.traitCount ? "／特性"+r.traitCount+"件" : "")+(r.totalFound > r.count ? "／"+(r.count+1)+"件目以降は取り込めません（スキル4はレアリティPHフェスのみ）" : "");
+     alert("スキルを取り込みました（"+r.count+"件）"+(r.traitCount ? "\n特性"+r.traitCount+"件も取り込みました。" : "")+(r.rebirthImported ? "\nLv.10と改をそれぞれ転生前・転生後に反映しました。" : ""));
     }
    };
   }
