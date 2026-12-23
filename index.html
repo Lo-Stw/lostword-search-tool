@@ -3734,6 +3734,22 @@ details.spell-effect-acc .spell-effect-body{margin-top:6px}
 
 </div>
 </div>
+
+<div class="box form-acc admin-wip-only hidden" id="bulkStaImportBox">
+<button type="button" class="form-acc-head" data-form-acc aria-expanded="false">
+  <span>一括Wiki取込（スキル・特性・能力）</span><span class="form-acc-icon">▼</span>
+</button>
+<div class="form-acc-body">
+  <div class="char-extra-wiki" style="padding:10px;border:1px dashed #8ab4d4;border-radius:10px;background:rgba(240,247,255,.85);">
+   <div class="mini" style="margin-bottom:6px;color:#666;line-height:1.45;">スキル・特性・能力をまとめて貼り付け。「スキル」「特性」「能力」の見出しがあると分割して取り込みます。Gamerch形式のスキル＋特性も可。</div>
+   <textarea id="bulkStaPaste" class="input" rows="10" style="width:100%;border-radius:10px;font-size:12px;line-height:1.45;resize:vertical;" placeholder="スキル / 特性 / 能力 をまとめて貼付"></textarea>
+   <div class="row" style="gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap;">
+    <button type="button" class="btn-sm" id="bulkStaImportBtn" style="font-weight:700;">スキル・特性・能力を一括取込</button>
+    <span class="mini" id="bulkStaImportStatus" style="color:#666;"></span>
+   </div>
+  </div>
+</div>
+</div>
 <div class="box form-acc admin-wip-only hidden" id="skillsEditorBox">
 <button type="button" class="form-acc-head" data-form-acc aria-expanded="false">
   <span>スキル（管理者・作業中）</span><span class="form-acc-icon">▼</span>
@@ -3803,6 +3819,33 @@ details.spell-effect-acc .spell-effect-body{margin-top:6px}
  </div>
 </div>
 <div id="abilityEditor"></div>
+</div>
+</div>
+
+
+<div class="box form-acc admin-wip-only hidden" id="bulkAttackImportBox">
+<button type="button" class="form-acc-head" data-form-acc aria-expanded="false">
+  <span>一括Wiki取込（ショット／スペカ）</span><span class="form-acc-icon">▼</span>
+</button>
+<div class="form-acc-body">
+  <div class="char-extra-wiki" style="margin-bottom:12px;padding:10px;border:1px dashed #8ab4d4;border-radius:10px;background:rgba(240,247,255,.85);">
+   <div class="mini" style="font-weight:700;margin-bottom:6px;color:#0056b3;">ショット二種（拡散・集中）</div>
+   <div class="mini" style="margin-bottom:6px;color:#666;line-height:1.45;">拡散ショット／集中ショットのWiki・Gamerch文をまとめて貼り付け。</div>
+   <textarea id="bulkShotsPaste" class="input" rows="8" style="width:100%;border-radius:10px;font-size:12px;line-height:1.45;resize:vertical;" placeholder="拡散ショット詳細 / 集中ショット詳細"></textarea>
+   <div class="row" style="gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap;">
+    <button type="button" class="btn-sm" id="bulkShotsImportBtn" style="font-weight:700;">ショットを一括取込</button>
+    <span class="mini" id="bulkShotsImportStatus" style="color:#666;"></span>
+   </div>
+  </div>
+  <div class="char-extra-wiki" style="padding:10px;border:1px dashed #8ab4d4;border-radius:10px;background:rgba(240,247,255,.85);">
+   <div class="mini" style="font-weight:700;margin-bottom:6px;color:#0056b3;">スペカ三種（スペカ1・2・LASTWORD）</div>
+   <div class="mini" style="margin-bottom:6px;color:#666;line-height:1.45;">スペルカード1／2／LASTWORDの文をまとめて貼り付け。</div>
+   <textarea id="bulkSpellsPaste" class="input" rows="10" style="width:100%;border-radius:10px;font-size:12px;line-height:1.45;resize:vertical;" placeholder="スペルカード1 / スペルカード2 / LASTWORD"></textarea>
+   <div class="row" style="gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap;">
+    <button type="button" class="btn-sm" id="bulkSpellsImportBtn" style="font-weight:700;">スペカを一括取込</button>
+    <span class="mini" id="bulkSpellsImportStatus" style="color:#666;"></span>
+   </div>
+  </div>
 </div>
 </div>
 
@@ -8366,7 +8409,7 @@ function collectSkillDetailOptions(){
   (Array.isArray(d.list)?d.list:[]).forEach(it=>{
    if(!it) return;
    fastTg.add(it.target === "味方全体" ? "味方全体" : "自身");
-   fastCnt.add(String((it.count!==""&&it.count!=null)?it.count:"1"));
+       { const c = String((it.count!==""&&it.count!=null)?it.count:"1"); if(Number(c) >= 2) fastCnt.add(c); }
   });
  });
  collectSpecialSkillObjsFromData("チャージ").forEach(d=>{
@@ -8374,7 +8417,7 @@ function collectSkillDetailOptions(){
   (Array.isArray(d.list)?d.list:[]).forEach(it=>{
    if(!it) return;
    chargeTg.add(it.target === "味方全体" ? "味方全体" : "自身");
-   chargeCnt.add(String((it.count!==""&&it.count!=null)?it.count:"1"));
+   { const c = String((it.count!==""&&it.count!=null)?it.count:"1"); if(Number(c) >= 2) chargeCnt.add(c); }
   });
  });
  collectSpecialSkillObjsFromData("永続バフ").forEach(d=>{
@@ -8528,6 +8571,13 @@ function updateSkillDetailVisibility(){
   if(!ft.includes("味方全体")) ft.push("味方全体");
   chip("fFastTarget", ft, selected.fastTarget);
   chip("fFastCount", opts.fastCount, selected.fastCount);
+  try{
+   const box = document.getElementById("fFastCount");
+   const lab = box && box.previousElementSibling;
+   const show = Array.isArray(opts.fastCount) && opts.fastCount.length > 0;
+   if(box) box.style.display = show ? "" : "none";
+   if(lab && /個数/.test(lab.textContent||"")) lab.style.display = show ? "" : "none";
+  }catch(e){}
  }
  if(flags.charge){
   const ct = (opts.chargeTarget && opts.chargeTarget.length) ? opts.chargeTarget.slice() : ["自身","味方全体"];
@@ -8535,6 +8585,13 @@ function updateSkillDetailVisibility(){
   if(!ct.includes("味方全体")) ct.push("味方全体");
   chip("fChargeTarget", ct, selected.chargeTarget);
   chip("fChargeCount", opts.chargeCount, selected.chargeCount);
+  try{
+   const box = document.getElementById("fChargeCount");
+   const lab = box && box.previousElementSibling;
+   const show = Array.isArray(opts.chargeCount) && opts.chargeCount.length > 0;
+   if(box) box.style.display = show ? "" : "none";
+   if(lab && /個数/.test(lab.textContent||"")) lab.style.display = show ? "" : "none";
+  }catch(e){}
  }
  const persistFallback = (typeof RANK2_STATS!=="undefined" && RANK2_STATS.length) ? RANK2_STATS.slice() : ["陽攻","陰攻","陽防","陰防","速力","命中","回避","注目","CRI攻撃","CRI防御","CRI命中","CRI回避"];
  if(flags.persistBuff){
@@ -9064,7 +9121,14 @@ function formatSpecialSkillBaseText(name, d, options = {}){
   const line = (it)=>{
    const tgt = it.target === "味方全体" ? "味方全体" : "自身";
    const num = (it.count !== "" && it.count != null) ? String(it.count) : "1";
-   let s = tgt + "に" + skillLabel + "を付与(" + num + "個)";
+   const nNum = Number(num);
+   // ファスト・チャージは1個表記を省略。2個以上のみ残す
+   let s;
+   if((name === "ファスト" || name === "チャージ") && !(nNum >= 2)){
+    s = tgt + "に" + skillLabel + "を付与";
+   }else{
+    s = tgt + "に" + skillLabel + "を付与(" + num + "個)";
+   }
    if(it.xChangeOnly) s += "(X-Change時のみ)";
    if(it.rateOn && it.rate !== "" && it.rate != null) s += " 発生率" + String(it.rate) + "%で付与";
    // 発動箇所はスキル欄では省略しうるが、複数ある場合は区別用に付ける
@@ -10775,7 +10839,7 @@ function buildSpecialDetail(skill, e){
   case "チャージ":
    normalizeFastChargeData(d);
    e.innerHTML =
-    '<div class="mini" style="margin-bottom:6px;">1件ごとに発動箇所・対象・個数を設定。スキルごとに1個ずつある場合は行を追加してください。</div>' +
+    '<div class="mini" style="margin-bottom:6px;">1件ごとに発動箇所・対象を設定。スキルごとに付与がある場合は行を追加してください。' + ((skill==="ファスト"||skill==="チャージ") ? "（個数入力は廃止。既存の2個以上のみ保持）" : "個数も設定できます。") + '</div>' +
     '<div data-fc-list></div>' +
     '<button type="button" class="btn-sm" data-fc-add style="margin-top:6px;">＋ ' + skill + 'を追加</button>';
    {
@@ -10801,8 +10865,8 @@ function buildSpecialDetail(skill, e){
         <option value="自身" ${it.target!=="味方全体"?"selected":""}>自身</option>
         <option value="味方全体" ${it.target==="味方全体"?"selected":""}>味方全体</option>
        </select>
-       <div class="mini" style="margin-top:6px;">個数</div>
-       <input class="input" type="number" min="1" placeholder="個数" data-fc-field="count" data-fc-i="${idx}" value="${esc(it.count||"1")}">
+       ${(skill === "ファスト" || skill === "チャージ") ? (Number(it.count)>=2 ? `<div class="mini" style="margin-top:6px;color:#888;">個数 ${esc(String(it.count))}（既存・変更不可）</div><input type="hidden" data-fc-field="count" data-fc-i="${idx}" value="${esc(it.count||"1")}">` : `<input type="hidden" data-fc-field="count" data-fc-i="${idx}" value="1">`) : `<div class="mini" style="margin-top:6px;">個数</div>
+       <input class="input" type="number" min="1" placeholder="個数" data-fc-field="count" data-fc-i="${idx}" value="${esc(it.count||"1")}">`}
        <label style="display:flex;align-items:center;gap:8px;margin-top:8px;">
         <input type="checkbox" data-fc-field="rateOn" data-fc-i="${idx}" ${it.rateOn?"checked":""} style="width:16px;height:16px;">
         <span>発生率あり</span>
@@ -15382,15 +15446,19 @@ function importWikiIntoAttackPrePost(attackKey, text){
 }
 
 
-function importWikiPaste(text){
+function importWikiPaste(text, options){
+ const opts = options || {};
+ const allowedKeys = Array.isArray(opts.allowedKeys) && opts.allowedKeys.length ? opts.allowedKeys : null;
+ const statusId = opts.statusId || "wikiImportStatus";
+ const quiet = !!opts.quiet;
  const raw = String(text||"");
  if(!raw.trim()){
-  alert("テキストが空です。");
-  return;
+  if(!quiet) alert("テキストが空です。");
+  return { ok:false, summary:[] };
  }
  if(typeof isGamerchPaste === "function" && isGamerchPaste(raw)){
    // 全体貼り付け: 含まれる攻撃をそれぞれ取り込み
-  const keys = [];
+  let keys = [];
   if(/拡散ショット/.test(raw)) keys.push("spread");
   if(/集中ショット/.test(raw)) keys.push("focus");
   if(/スペルカード[1１]/.test(raw)) keys.push("spell1");
@@ -15398,6 +15466,7 @@ function importWikiPaste(text){
   if(/スペルカード/.test(raw) && !keys.includes("spell1") && !keys.includes("spell2")) keys.push("spell1");
   if(/LASTWORD|ラストワード|ラスワ/i.test(raw)) keys.push("lastWord");
   if(!keys.length) keys.push("spread");
+  if(allowedKeys) keys = keys.filter(k => allowedKeys.includes(k));
   const notes = [];
   keys.forEach(key=>{
    if(!attackData[key]) return;
@@ -15408,8 +15477,10 @@ function importWikiPaste(text){
    }
   });
   if(notes.length){
-   alert("Gamerch形式から取り込みました\n" + notes.join("\n"));
-   return;
+   const st = document.getElementById(statusId);
+   if(st) st.textContent = notes.join(" ／ ");
+   if(!quiet) alert("Gamerch形式から取り込みました\n" + notes.join("\n"));
+   return { ok:true, summary:notes };
   }
  }
  const tokMap = wikiParseTokkouDetails(raw);
@@ -15429,6 +15500,7 @@ function importWikiPaste(text){
 
  function flushAttack(){
   if(!currentKey || !attackData[currentKey]) return;
+  if(allowedKeys && !allowedKeys.includes(currentKey)){ bulletBucket = []; return; }
   const a = attackData[currentKey];
   if(!Array.isArray(a.bullets)) a.bullets = [];
   while(a.bullets.length < 6) a.bullets.push(createBulletStructure(a.bullets.length+1));
@@ -15682,12 +15754,20 @@ function importWikiPaste(text){
   try{ buildBulletsEditorUI(key); bindBulletBulkTools(key); }catch(e){}
  });
 
- const st = document.getElementById("wikiImportStatus");
+ const st = document.getElementById(statusId);
  if(st) st.textContent = summary.length ? summary.join(" ／ ") : "取り込める項目がありませんでした";
  if(summary.length){
-  try{ const ta=document.getElementById("wikiImportText"); if(ta) ta.value=""; }catch(e){}
-  alert("取り込みました:\n"+summary.join("\n"));
- }else alert("取り込める項目を見つけられませんでした。テキスト形式を確認してください。");
+  try{
+   if(!opts.keepText){
+    const ta=document.getElementById(opts.textId || "wikiImportText");
+    if(ta) ta.value="";
+   }
+  }catch(e){}
+  if(!quiet) alert("取り込みました:\n"+summary.join("\n"));
+ }else if(!quiet){
+  alert("取り込める項目を見つけられませんでした。テキスト形式を確認してください。");
+ }
+ return { ok: summary.length > 0, summary };
 }
 
 
@@ -17386,6 +17466,156 @@ function bindPerAttackWikiImport(){
    importWikiIntoAbilities(ta ? ta.value : "");
   };
  }
+}
+
+
+/** ショット二種（拡散・集中）一括取込 */
+function importBulkShots(text){
+ return importWikiPaste(text, {
+  allowedKeys: ["spread", "focus"],
+  statusId: "bulkShotsImportStatus",
+  textId: "bulkShotsPaste"
+ });
+}
+/** スペカ三種（スペカ1・2・LASTWORD）一括取込 */
+function importBulkSpells(text){
+ return importWikiPaste(text, {
+  allowedKeys: ["spell1", "spell2", "lastWord"],
+  statusId: "bulkSpellsImportStatus",
+  textId: "bulkSpellsPaste"
+ });
+}
+/** スキル・特性・能力を1ペーストで取り込み */
+function importBulkSkillTraitAbility(text){
+ const raw0 = String(text || "").trim();
+ if(!raw0){ alert("テキストが空です。"); return { ok:false }; }
+ const raw = (typeof normalizeGamerchSkillTraitText === "function")
+  ? normalizeGamerchSkillTraitText(raw0) : raw0;
+
+ // 見出しで分割（スキル／特性／能力）
+ const sections = { skill: "", trait: "", ability: "" };
+ let mode = "skill"; // デフォルトはスキル寄り（特性・能力見出しが無い場合）
+ const lines = raw.split(/\r?\n/);
+ const buf = { skill: [], trait: [], ability: [] };
+ for(const line of lines){
+  const t = String(line || "").trim();
+  if(/^能力名?\s*[：:：]?/i.test(t) || /^能力\s*[：:]/.test(t) || /^「?.+程度の能力」?$/.test(t) && /能力/.test(t)){
+   // 能力名だけの行 or 能力見出し
+   if(/^(能力|能力名)\s*$/i.test(t) || /^能力\s*[：:]/.test(t)){ mode = "ability"; continue; }
+   if(/程度の能力/.test(t)){ mode = "ability"; buf.ability.push(t); continue; }
+  }
+  if(/^特性\s*[1-3]?/i.test(t) && !/^特性名/.test(t)){
+   mode = "trait";
+   buf.trait.push(t);
+   continue;
+  }
+  if(/^スキル\s*[1-4]?/i.test(t) || /^スキル名/.test(t)){
+   mode = "skill";
+   if(!/^スキル名\s*$/.test(t)) buf.skill.push(t);
+   continue;
+  }
+  // 能力っぽい単独見出し
+  if(/^能力\s*$/.test(t)){ mode = "ability"; continue; }
+  if(/^特性\s*$/.test(t)){ mode = "trait"; continue; }
+  if(/^スキル\s*$/.test(t)){ mode = "skill"; continue; }
+  buf[mode].push(line);
+ }
+ sections.skill = buf.skill.join("\n").trim();
+ sections.trait = buf.trait.join("\n").trim();
+ sections.ability = buf.ability.join("\n").trim();
+
+ // 見出しが無く全部 skill バッファのとき：特性・能力キーワードで再分割
+ if(!sections.trait && !sections.ability && sections.skill){
+  const all = sections.skill;
+  const traitHit = all.search(/(?:^|\n)\s*特性\s*[1-3]/m);
+  const abilityHit = all.search(/(?:^|\n)\s*能力|(?:^|\n)\s*「[^」]*程度の能力」/m);
+  if(traitHit >= 0 || abilityHit >= 0){
+   let cuts = [];
+   if(abilityHit >= 0) cuts.push({ at: abilityHit, to: "ability" });
+   if(traitHit >= 0) cuts.push({ at: traitHit, to: "trait" });
+   cuts.sort((a,b)=>a.at-b.at);
+   let rest = all;
+   let base = "skill";
+   let start = 0;
+   const pieces = { skill:"", trait:"", ability:"" };
+   cuts.forEach((c, i)=>{
+    pieces[base] = all.slice(start, c.at).trim();
+    base = c.to;
+    start = c.at;
+   });
+   pieces[base] = all.slice(start).trim();
+   sections.skill = pieces.skill || sections.skill;
+   if(pieces.trait) sections.trait = pieces.trait;
+   if(pieces.ability) sections.ability = pieces.ability;
+  }
+ }
+
+ const notes = [];
+ // スキル（内部で特性テールも取るが、分割済みならスキル部のみ）
+ if(sections.skill && typeof importWikiIntoSkills === "function"){
+  try{
+   const r = importWikiIntoSkills(sections.skill);
+   if(r && r.ok) notes.push("スキル" + (r.count || "") + "件");
+   if(r && r.traitCount) notes.push("特性" + r.traitCount + "件(スキル文内)");
+  }catch(e){ console.warn(e); }
+ }
+ if(sections.trait && typeof importWikiIntoTraits === "function"){
+  try{
+   const r = importWikiIntoTraits(sections.trait, { quiet: true });
+   if(r && r.ok) notes.push("特性" + (r.count || "") + "件");
+  }catch(e){ console.warn(e); }
+ }
+ if(sections.ability && typeof importWikiIntoAbilities === "function"){
+  try{
+   // importWikiIntoAbilities may alert - call it
+   importWikiIntoAbilities(sections.ability);
+   notes.push("能力");
+  }catch(e){ console.warn(e); }
+ }
+
+ // どれも分割できず notes 空 → スキル→特性→能力の順で全文試行
+ if(!notes.length){
+  try{
+   const r = importWikiIntoSkills(raw);
+   if(r && r.ok) notes.push("スキル" + (r.count || "") + "件");
+  }catch(e){}
+  try{
+   const r = importWikiIntoTraits(raw, { quiet:true });
+   if(r && r.ok) notes.push("特性" + (r.count || "") + "件");
+  }catch(e){}
+  try{ importWikiIntoAbilities(raw); notes.push("能力"); }catch(e){}
+ }
+
+ const st = document.getElementById("bulkStaImportStatus");
+ if(st) st.textContent = notes.length ? notes.join(" ／ ") : "取込結果なし";
+ try{ const ta = document.getElementById("bulkStaPaste"); if(ta && notes.length) ta.value = ""; }catch(e){}
+ if(notes.length) alert("一括取込: " + notes.join(" ／ "));
+ else alert("スキル・特性・能力を検出できませんでした。見出し（スキル／特性／能力）付きで貼るか、個別取込欄を使ってください。");
+ return { ok: notes.length > 0, notes };
+}
+
+document.addEventListener("click", function(ev){
+ const btn = ev.target && ev.target.closest && ev.target.closest("[data-toggle-formula]");
+ if(!btn) return;
+ const id = btn.getAttribute("data-toggle-formula");
+ const box = id && document.getElementById(id);
+ if(!box) return;
+ box.classList.toggle("hidden");
+ btn.textContent = box.classList.contains("hidden") ? "計算式" : "計算式を閉じる";
+});
+function bindBulkWikiImport(){
+ const bind = (btnId, taId, fn)=>{
+  const btn = document.getElementById(btnId);
+  if(!btn || btn.dataset.bound) return;
+  btn.dataset.bound = "1";
+  btn.onclick = ()=>{
+   const ta = document.getElementById(taId);
+   fn(ta ? ta.value : "");
+  };
+ };
+ bind("bulkShotsImportBtn", "bulkShotsPaste", importBulkShots);
+ bind("bulkSpellsImportBtn", "bulkSpellsPaste", importBulkSpells);
+ bind("bulkStaImportBtn", "bulkStaPaste", importBulkSkillTraitAbility);
 }
 
 function bindWikiImport(){
@@ -20457,7 +20687,18 @@ function calculateAttackDamage(stats, rows, settings = DAMAGE_BASIC){
    percent(num(o.hpPower) * (stats.hp > 0 ? probability(num(o.currentHp,stats.hp)/stats.hp) : 0));
   if(!Number.isFinite(value) || value < 0){ missing++; return {state:"missing",absent:["計算条件の範囲"]}; }
   total += value;
-  return {state:"ok",value,hit,critical};
+  return {
+   state:"ok", value, hit, critical,
+   formula: {
+    count: b.count, power: b.power,
+    level: num(o.level), attackLevel: num(o.attackLevel),
+    atkEnemy: (adjustedAtk/enemyFinal),
+    skillScenario: !!o.skillScenario,
+    fullBreak: !!o.fullBreak,
+    attackResist, criticalMultiplier,
+    element: num(b.element,1), skillMultiplier: num(b.skillMultiplier,1)
+   }
+  };
  });
  return { total, missing, breakdown, complete:rows.length>0 && !missing };
 }
@@ -20511,12 +20752,145 @@ function getBaselineDamageIndex(attack, view, affinity = "good", withKiller = fa
  }
  return Number.isFinite(total) && total >= 0 ? total : null;
 }
+
+/** 火力指数：弾ごとの内訳と計算式（キャラステ込み） */
+function buildDamageIndexFormulaDetails(attack, view, affinity = "good", withKiller = false){
+ if(!attack || attack.range === "補助") return null;
+ const rows = damageRows(attack);
+ if(!rows.length) return null;
+ const stats = view.stats || {};
+ const level = (view.rebirth && view.side === "after" && !view.statsUnknown) ? 140 : 100;
+ const spellCorrection = damageAttackLevelMultiplier(DAMAGE_BASIC.attackLevel);
+ const fmt = (n, d=2)=>{
+  if(n == null || !Number.isFinite(Number(n))) return "—";
+  return Number(n).toLocaleString("ja-JP", { maximumFractionDigits: d });
+ };
+ const bullets = [];
+ let total = 0;
+ for(const b of rows){
+  if(!["陽気","陰気"].includes(b.kind)) return null;
+  const side = b.kind === "陰気" ? "yin" : "yang";
+  const defSide = b.mirror ? (side === "yin" ? "yang" : "yin") : side;
+  const atk = damageNumber(stats[side+"Atk"]);
+  const speed = b.sharp > 0 ? damageNumber(stats.speed) : 0;
+  const defense = b.hard > 0 ? damageNumber(stats[defSide+"Def"]) : 0;
+  if(atk == null || atk < 0) return null;
+  if(b.sharp > 0 && (speed == null || speed < 0)) return null;
+  if(b.hard > 0 && (defense == null || defense < 0)) return null;
+  if([b.power,b.count,b.critical,b.sharp,b.hard].some(v=>v === null || v < 0)) return null;
+  const sharpAdd = b.sharp > 0 ? speed*4*b.sharp/100 : 0;
+  const hardAdd = b.hard > 0 ? defense*4*b.hard/100 : 0;
+  const boostedAttack = atk*4 + sharpAdd + hardAdd;
+  const anyKiller = rows.some(x=>x && x.killer);
+  const forceCri = !!(withKiller && (b.killer || !anyKiller));
+  const cri = forceCri ? 1 : Math.min(1, (b.critical||0)*3/100);
+  const expectedCri = (1-cri) + 5*cri;
+  const affinityMultiplier = damageAffinityMultiplier(affinity, view.abilities?.damageUp, b.attr);
+  const part = b.power*b.count * boostedAttack/DAMAGE_INDEX_ENEMY_DEFENSE * 4 * expectedCri
+   * level * .4 * spellCorrection * affinityMultiplier;
+  total += part;
+  const atkLabel = b.kind === "陰気" ? "陰攻" : "陽攻";
+  const defLabel = defSide === "yin" ? "陰防" : "陽防";
+  bullets.push({
+   name: b.name || ("弾"+(bullets.length+1)),
+   kind: b.kind,
+   power: b.power,
+   count: b.count,
+   atk, atkLabel,
+   sharp: b.sharp, sharpAdd, speed,
+   hard: b.hard, hardAdd, defense, defLabel,
+   boostedAttack,
+   criRate: (b.critical||0),
+   cri, expectedCri, forceCri,
+   affinityMultiplier,
+   level, spellCorrection,
+   part,
+   lines: [
+    `威力${fmt(b.power)} × 弾数${fmt(b.count,0)}`,
+    `攻撃側: ${atkLabel}${fmt(atk,0)}×4` + (b.sharp>0 ? ` + 速力${fmt(speed,0)}×4×斬裂${fmt(b.sharp,0)}%` : "") + (b.hard>0 ? ` + ${defLabel}${fmt(defense,0)}×4×硬質${fmt(b.hard,0)}%` : "") + ` = ${fmt(boostedAttack)}`,
+    `÷ 敵防御${DAMAGE_INDEX_ENEMY_DEFENSE} × フルブレイク4 × CRI期待${fmt(expectedCri,3)} × Lv${level} × 係数0.4 × 攻撃Lv補正${fmt(spellCorrection,3)} × 属性相性${fmt(affinityMultiplier,3)}`,
+    `→ 弾寄与 ${fmt(part,1)}`
+   ]
+  });
+ }
+ if(!Number.isFinite(total) || total < 0) return null;
+ return {
+  total,
+  level,
+  enemyDef: DAMAGE_INDEX_ENEMY_DEFENSE,
+  conditions: typeof DAMAGE_INDEX_CONDITIONS === "string" ? DAMAGE_INDEX_CONDITIONS : "",
+  general: "弾ごと: 威力×弾数 × (ステ×4 + 斬裂/硬質上乗せ) ÷ 敵防御 ×4(FB) × CRI期待 × Lv × 0.4 × 攻撃Lv補正 × 属性相性",
+  bullets
+ };
+}
+function formatDamageIndexFormulaHtml(attack, view, affinity, withKiller){
+ const d = buildDamageIndexFormulaDetails(attack, view, affinity, withKiller);
+ if(!d) return `<div class="mini muted">計算式を表示できるデータがありません。</div>`;
+ const escFn = (typeof esc === "function") ? esc : (s=>String(s??""));
+ const bulletsHtml = d.bullets.map((b,i)=>`
+  <div style="margin:6px 0;padding:6px 8px;border:1px solid rgba(160,130,70,.2);border-radius:8px;background:rgba(255,255,255,.5);">
+   <div style="font-weight:700;font-size:12px;">${escFn(b.name)}（${escFn(b.kind)}）</div>
+   <div class="mini" style="line-height:1.5;color:#444;">${b.lines.map(x=>escFn(x)).join("<br>")}</div>
+  </div>`).join("");
+ return `<div class="damage-formula-box" style="margin-top:6px;font-size:12px;line-height:1.5;">
+  <div class="mini" style="color:#666;margin-bottom:4px;">【火力指数の式】${escFn(d.general)}</div>
+  <div class="mini" style="color:#888;margin-bottom:6px;">条件: ${escFn(d.conditions)} ／ このキャラ Lv${d.level}</div>
+  ${bulletsHtml}
+  <div style="font-weight:800;margin-top:4px;">合計 火力指数 = ${escFn(String((typeof damageDisplay==="function"?damageDisplay(d.total):d.total)))}</div>
+ </div>`;
+}
+
+/** ダメ計：弾ごとの計算式テキスト */
+function formatDamageCalcFormulaHtml(stats, rows, settings, breakdown){
+ const o = Object.assign({}, (typeof DAMAGE_BASIC !== "undefined" ? DAMAGE_BASIC : {}), settings || {});
+ const fmt = (n, d=2)=>{
+  if(n == null || !Number.isFinite(Number(n))) return "—";
+  return Number(n).toLocaleString("ja-JP", { maximumFractionDigits: d });
+ };
+ const general = "弾ごと: 弾数×威力×威力補正 × 自機Lv × 攻撃Lv補正 × (調整後攻撃÷敵最終防御) × 命中期待 × CRI補正 × FB × 攻撃耐性 × 属性・弾種・その他補正" + (o.skillScenario ? " × シナリオ係数0.4" : "");
+ let lines = [`<div class="mini" style="color:#666;margin-bottom:6px;">【ダメージ計算の式】${general}</div>`];
+ const br = Array.isArray(breakdown) ? breakdown : [];
+ (rows || []).forEach((b, idx)=>{
+  const row = br[idx] || {};
+  const name = (b && (b.name || b.bulletName)) || ("弾"+(idx+1));
+  if(row.state === "missing"){
+   lines.push(`<div class="mini" style="margin:4px 0;color:#a00;">・${name}: 未計算（${(row.absent||[]).join(",")||"条件不足"}）</div>`);
+   return;
+  }
+  if(row.state === "ok" && row.value != null){
+   const hit = row.hit != null ? fmt(row.hit, 3) : "—";
+   const cri = row.critical != null ? fmt(row.critical, 3) : "—";
+   const f = row.formula || {};
+   const detail = f.power != null
+    ? `弾数${fmt(f.count,0)}×威力${fmt(f.power)} × Lv${fmt(f.level,0)} × 攻撃Lv補正${fmt((typeof damageAttackLevelMultiplier==="function"?damageAttackLevelMultiplier(f.attackLevel):1),3)} × (攻/敵防)${fmt(f.atkEnemy,4)} × 命中${hit} × CRI補正込み × FB${f.fullBreak?4:1}` + (f.skillScenario ? " ×0.4" : "") + ` → ${fmt(row.value,1)}`
+    : `命中期待 ${hit} ／ CRI率 ${cri} ／ 寄与 ${fmt(row.value,1)}`;
+   lines.push(`<div style="margin:4px 0;padding:4px 6px;border-left:3px solid rgba(156,43,43,.45);">
+    <div style="font-weight:700;">・${name}</div>
+    <div class="mini" style="color:#444;line-height:1.45;">${detail}</div>
+   </div>`);
+  }else if(b){
+   lines.push(`<div class="mini">・${name}: 威力${fmt(b.power)} × 弾数${fmt(b.count,0)}</div>`);
+  }
+ });
+ return `<div class="damage-formula-box" style="margin-top:8px;font-size:12px;line-height:1.5;">${lines.join("")}</div>`;
+}
+
 function damageIndexHtml(characterId, attackKey, attack, view){
  if(!isAdmin() || attack.range === "補助" || !characterId || !view) return "";
  const index = getBaselineDamageIndex(attack,view);
  const value = index === null ? "データ不足" : damageDisplay(index);
- return `<button type="button" class="btn-sm damage-index-btn" data-damage-char="${esc(String(characterId))}" data-damage-attack="${esc(attackKey)}" data-damage-side="${esc(view.side || "")}"
-  title="${DAMAGE_INDEX_CONDITIONS}。クリックで詳細計算">火力指数 ${value}</button>`;
+ const formulaHtml = (index === null || typeof formatDamageIndexFormulaHtml !== "function")
+  ? ""
+  : formatDamageIndexFormulaHtml(attack, view);
+ const uid = "didx-" + String(characterId) + "-" + String(attackKey) + "-" + String(view.side||"before");
+ return `<span class="damage-index-wrap" style="display:inline-flex;flex-direction:column;align-items:flex-start;gap:2px;max-width:100%;">
+  <span style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;">
+   <button type="button" class="btn-sm damage-index-btn" data-damage-char="${esc(String(characterId))}" data-damage-attack="${esc(attackKey)}" data-damage-side="${esc(view.side || "")}"
+    title="${DAMAGE_INDEX_CONDITIONS}。クリックで詳細計算">火力指数 ${value}</button>
+   ${formulaHtml ? `<button type="button" class="btn-sm" data-toggle-formula="${esc(uid)}" style="font-size:11px;">計算式</button>` : ""}
+  </span>
+  ${formulaHtml ? `<div id="${esc(uid)}" class="hidden" style="width:min(100%,420px);">${formulaHtml}</div>` : ""}
+ </span>`;
 }
 
 const DAMAGE_STAT_FIELDS = [
@@ -21755,9 +22129,25 @@ function openDamageCalculator(charId, attackKey, side){
     multiNote = (isAoE ? "【全体攻撃・注目配分】" : "【単体・各敵を狙った場合】") + parts.join(" ／ ");
    }
   }catch(e){}
-  output.textContent = (result.complete ? "ダメージ期待値： "+damageDisplay(result.total)
-   : "計算できた弾の小計： "+damageDisplay(result.total)+"（未計算 "+result.missing+" 行）")
-   + (multiNote ? "\n"+multiNote : "");
+  {
+   const head = (result.complete ? "ダメージ期待値： "+damageDisplay(result.total)
+    : "計算できた弾の小計： "+damageDisplay(result.total)+"（未計算 "+result.missing+" 行）")
+    + (multiNote ? "\n"+multiNote : "");
+   let formulaBlock = "";
+   try{
+    if(typeof formatDamageCalcFormulaHtml === "function"){
+     formulaBlock = formatDamageCalcFormulaHtml(syncedStats || values || {}, configured || [], values || {}, result.breakdown || []);
+    }
+   }catch(e){ formulaBlock = ""; }
+   const fid = "damage-calc-formula-box";
+   if(formulaBlock){
+    output.innerHTML = `<div style="white-space:pre-wrap;">${(typeof esc==="function"?esc(head):head)}</div>
+     <button type="button" class="btn-sm" data-toggle-formula="${fid}" style="margin-top:8px;font-size:11px;">計算式</button>
+     <div id="${fid}" class="hidden">${formulaBlock}</div>`;
+   }else{
+    output.textContent = head;
+   }
+  }
   // 競合優先UI
   try{ renderSpecialSkillPriorityPanel(form, result.specialSkillConflicts || [], values); }catch(e){}
   // 弱点付与の表示を敵カードへ
@@ -25766,7 +26156,7 @@ document.addEventListener("change", function(ev){
 });
 
 init();
-try{ bindWikiImport(); }catch(e){}
+try{ bindWikiImport(); }catch(e){} try{ bindBulkWikiImport(); }catch(e){}
 
 </script>
  
