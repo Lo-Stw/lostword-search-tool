@@ -9772,6 +9772,19 @@ function collectSpecialActivationLabels(d){
  }catch(e){}
  if(d.source) add(d.source);
  (Array.isArray(d.list) ? d.list : []).forEach(it=>{ if(it && it.source) add(it.source); });
+ // 禁止解除：linkedBanReleases の source / from
+ (Array.isArray(d.linkedBanReleases) ? d.linkedBanReleases : []).forEach(row=>{
+  if(!row) return;
+  if(row.source) add(row.source);
+  if(row.from) add(row.from);
+ });
+ // legacy 禁止解除の configured source
+ try{
+  if(typeof pickRank2Source === "function"){
+   const src = pickRank2Source(d);
+   if(src) add(src);
+  }
+ }catch(e){}
  return out;
 }
 function specialSkillDetailLineHtml(name, detailText, matched, options){
@@ -9862,7 +9875,42 @@ function formatSpecialSkillsGroupedByLocation(ss, options){
   if(!d || !d.enabled){
    if((name === "永続バフ" || name === "永続デバフ") && Array.isArray(d?.list) && d.list.some(Boolean)){
     /* keep */
+   }else if(name === "禁止解除" && typeof hasDisplayableBanRelease === "function" && hasDisplayableBanRelease(d)){
+    /* keep */
    }else return;
+  }
+  // 禁止解除：linked 行ごとに発動箇所へ振り分け
+  if(name === "禁止解除"){
+   const linked = Array.isArray(d.linkedBanReleases) ? d.linkedBanReleases : [];
+   if(linked.length){
+    linked.forEach(row=>{
+     if(!row) return;
+     const header = row.source || row.from || "発動箇所未設定";
+     let detail = "";
+     try{
+      detail = (typeof formatBanReleaseEffect === "function")
+       ? formatBanReleaseEffect(row, "", { hideActivationSource:true })
+       : "";
+     }catch(e){ detail = ""; }
+     if(!detail){
+      const tgt = row.target || "自身";
+      const cnt = (row.count != null && row.count !== "") ? row.count : "n";
+      detail = tgt + "の禁止状態、つよさ低下を" + cnt + "つ回復";
+     }
+     pushLines(header, name, detail);
+    });
+    // legacy もあれば
+    if(typeof hasLegacyBanReleaseEffect === "function" && hasLegacyBanReleaseEffect(d)){
+     let detail = "";
+     try{ detail = formatSpecialSkillDetailText(name, d, { hideActivationSource:true }) || ""; }catch(e){}
+     const labs = collectSpecialActivationLabels(d).filter(x=>!linked.some(r=>(r.source||r.from)===x));
+     if(detail){
+      if(labs.length) labs.forEach(lab=>pushLines(lab, name, detail));
+      else pushLines("発動箇所未設定", name, detail);
+     }
+    }
+    return;
+   }
   }
   // 行ごとに発動箇所が違う場合（list）
   if(Array.isArray(d.list) && d.list.length && (typeof isRowSourceSpecialSkill === "function" ? isRowSourceSpecialSkill(name) : true)){
@@ -20078,6 +20126,7 @@ function calculateSkillDamage(pack, rows, slots, context){
   const srcPrefix = opts.sourcePrefix || "";
   const slotList = Array.isArray(opts.slots) ? opts.slots : slots;
   const allowField = opts.allowField !== false;
+  const refStats = (opts.baseStats && typeof opts.baseStats === "object") ? opts.baseStats : baseStats;
   for(const [name, d] of Object.entries(activeMap||{})){
    if(!d) continue;
    if(d.xChangeOnly){ missing.add((srcPrefix||"")+name+"（X-Change条件）"); continue; }
@@ -20168,7 +20217,7 @@ function calculateSkillDamage(pack, rows, slots, context){
      }
     }else if(name === "蓄積" || name === "逆相"){
      const from=SKILL_DAMAGE_STATS[row.fromStat], to=SKILL_DAMAGE_STATS[row.toStat];
-     const value=read(baseStats[from],label+"の参照元");
+     const value=read(refStats[from],label+"の参照元");
      const n=read(name==="蓄積" ? row.ratio : row.upRatio,label);
      if(value !== null && n !== null && to && own(row.toTarget || row.target)){
       const key=name+":"+from+":"+to;
@@ -20216,47 +20265,127 @@ function calculateSkillDamage(pack, rows, slots, context){
     if(!allyActive[name]) allyActive[name] = root;
    });
    if(Object.keys(allyActive).length)
-    allyActiveList.push({ allyActive, allySlots, prefix:(g.labelPrefix || "他キャラ") + "：" });
+    allyActiveList.push({ allyActive, allySlots, prefix:(g.labelPrefix || "他キャラ") + "：", pack: g.pack });
   });
  }catch(e){ console.warn("ally special skills collect", e); }
  // 特殊スキル競合の解決（スキルごとに優先設定）
  const priorities = context.specialSkillPriorities || {};
- const conflictSources = {}; // name -> [{id,label}]
- Object.keys(active).forEach(name=>{
-  if(active[name] && active[name].enabled){
-   if(!conflictSources[name]) conflictSources[name] = [];
-   conflictSources[name].push({ id:"self", label:"自機" });
+
+/** 特殊スキル競合キー（同名でも効果対象が違えば別扱い） */
+function specialSkillConflictUnits(name, d){
+ if(!d) return [];
+ if(name === "蓄積" || name === "逆相"){
+  const list = Array.isArray(d.list) && d.list.length ? d.list : [d];
+  return list.map(row=>{
+   const fr = String(row?.fromStat || "");
+   const to = String(row?.toStat || "");
+   return {
+    key: name + "|" + fr + "|" + to,
+    displayName: name + "（" + (fr || "?") + "→" + (to || "?") + "）",
+    skillName: name,
+    fromStat: fr,
+    toStat: to
+   };
+  });
+ }
+ if(name === "共鳴" || name === "響奏"){
+  const st = String(d.stat || d.upStat || "");
+  return [{ key: name + "|" + st, displayName: st ? (name + "（" + st + "）") : name, skillName: name }];
+ }
+ if(name === "属性強化" || name === "弾強化" || name === "有利属性ダメージアップ" || name === "不利属性ダメージ軽減"){
+  const a = String(d.attr || d.element || d.bulletType || d.type || "");
+  return [{ key: name + "|" + a, displayName: a ? (name + "（" + a + "）") : name, skillName: name }];
+ }
+ if(name === "RANKⅡバフ" || name === "RANKⅡデバフ" || name === "永続バフ" || name === "永続デバフ"){
+  const list = Array.isArray(d.list) && d.list.length ? d.list : [d];
+  return list.map(row=>{
+   const st = String(row?.stat || row?.upStat || "");
+   const tgt = String(row?.target || "");
+   return {
+    key: name + "|" + st + "|" + tgt,
+    displayName: name + (st ? (" " + st) : "") + (tgt ? ("/" + tgt) : ""),
+    skillName: name,
+    stat: st,
+    target: tgt
+   };
+  });
+ }
+ return [{ key: name, displayName: name, skillName: name }];
+}
+function stripSpecialConflictUnit(activeMap, unit){
+ if(!activeMap || !unit) return;
+ const name = unit.skillName || unit.displayName;
+ if(!activeMap[name]) return;
+ if((name === "蓄積" || name === "逆相") && unit.fromStat != null){
+  const d = activeMap[name];
+  if(Array.isArray(d.list) && d.list.length){
+   d.list = d.list.filter(row => !(String(row.fromStat||"") === unit.fromStat && String(row.toStat||"") === unit.toStat));
+   if(!d.list.length) delete activeMap[name];
+  }else{
+   delete activeMap[name];
   }
+  return;
+ }
+ if((name === "RANKⅡバフ" || name === "RANKⅡデバフ" || name === "永続バフ" || name === "永続デバフ") && (unit.stat != null || unit.target != null)){
+  const d = activeMap[name];
+  if(Array.isArray(d.list) && d.list.length){
+   d.list = d.list.filter(row=>{
+    const st = String(row.stat || row.upStat || "");
+    const tgt = String(row.target || "");
+    return !(st === String(unit.stat||"") && tgt === String(unit.target||""));
+   });
+   if(!d.list.length) delete activeMap[name];
+  }else delete activeMap[name];
+  return;
+ }
+ delete activeMap[name];
+}
+
+ const conflictSources = {}; // key -> {displayName, sources, unit}
+ const addConflictSrc = (unit, src)=>{
+  if(!unit || !unit.key) return;
+  if(!conflictSources[unit.key]) conflictSources[unit.key] = { displayName: unit.displayName, sources: [], unit };
+  if(!conflictSources[unit.key].sources.some(s=>s.id === src.id))
+   conflictSources[unit.key].sources.push(src);
+ };
+ Object.keys(active).forEach(name=>{
+  if(!(active[name] && active[name].enabled)) return;
+  specialSkillConflictUnits(name, active[name]).forEach(unit=>{
+   addConflictSrc(unit, { id:"self", label:"自機" });
+  });
  });
  allyActiveList.forEach((x, idx)=>{
   Object.keys(x.allyActive || {}).forEach(name=>{
    if(!x.allyActive[name]) return;
-   if(!conflictSources[name]) conflictSources[name] = [];
    const lab = String(x.prefix || x.labelPrefix || x.label || "他キャラ").replace(/：$/,"");
-   conflictSources[name].push({ id:"ally:"+idx, label: lab || ("他キャラ"+(idx+1)) });
+   specialSkillConflictUnits(name, x.allyActive[name]).forEach(unit=>{
+    addConflictSrc(unit, { id:"ally:"+idx, label: lab || ("他キャラ"+(idx+1)) });
+   });
   });
  });
  const specialSkillConflicts = [];
- Object.keys(conflictSources).forEach(name=>{
-  const srcs = conflictSources[name];
-  if(!srcs || srcs.length < 2) return;
-  specialSkillConflicts.push({ name, sources: srcs });
-  const p = priorities[name] || "stack";
+ Object.keys(conflictSources).forEach(key=>{
+  const entry = conflictSources[key];
+  const srcs = entry.sources || [];
+  if(srcs.length < 2) return;
+  specialSkillConflicts.push({ name: entry.displayName, conflictKey: key, sources: srcs, unit: entry.unit });
+  const p = priorities[key] || priorities[entry.displayName] || priorities[entry.unit?.skillName] || "stack";
   if(p === "stack") return;
+  const unit = entry.unit || { skillName: entry.displayName, key };
   if(p === "self"){
-   allyActiveList.forEach(x=>{ if(x.allyActive) delete x.allyActive[name]; });
+   allyActiveList.forEach(x=>{ if(x.allyActive) stripSpecialConflictUnit(x.allyActive, unit); });
    return;
   }
   if(String(p).startsWith("ally:")){
    const keepIdx = Number(String(p).slice(5));
-   if(active[name]) delete active[name];
+   stripSpecialConflictUnit(active, unit);
    allyActiveList.forEach((x, idx)=>{
-    if(idx !== keepIdx && x.allyActive) delete x.allyActive[name];
+    if(idx !== keepIdx && x.allyActive) stripSpecialConflictUnit(x.allyActive, unit);
    });
    return;
   }
   if(p === "ally"){
-   if(active[name]) delete active[name];
+   stripSpecialConflictUnit(active, unit);
   }
  });
  // 後で result に載せるため options へ
@@ -20268,7 +20397,12 @@ function calculateSkillDamage(pack, rows, slots, context){
  try{
   allyActiveList.forEach(x=>{
    if(!Object.keys(x.allyActive).length) return;
-   applyActiveSpecialEntries(x.allyActive, { slots: x.allySlots, sourcePrefix: x.prefix, allowField:false });
+   applyActiveSpecialEntries(x.allyActive, {
+    slots: x.allySlots,
+    sourcePrefix: x.prefix,
+    allowField:false,
+    baseStats: (x.pack && x.pack.stats) ? x.pack.stats : (x.baseStats || undefined)
+   });
   });
  }catch(e){ console.warn("ally special skills", e); }
  transfers.forEach(({to,value})=>{
@@ -20885,9 +21019,9 @@ function damageIndexHtml(characterId, attackKey, attack, view){
  const uid = "didx-" + String(characterId) + "-" + String(attackKey) + "-" + String(view.side||"before");
  return `<span class="damage-index-wrap" style="display:inline-flex;flex-direction:column;align-items:flex-start;gap:2px;max-width:100%;">
   <span style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;">
-   <button type="button" class="btn-sm damage-index-btn" data-damage-char="${esc(String(characterId))}" data-damage-attack="${esc(attackKey)}" data-damage-side="${esc(view.side || "")}"
-    title="${DAMAGE_INDEX_CONDITIONS}。クリックで詳細計算">火力指数 ${value}</button>
-   ${formulaHtml ? `<button type="button" class="btn-sm" data-toggle-formula="${esc(uid)}" style="font-size:11px;">計算式</button>` : ""}
+   <button type="button" class="btn-sm damage-index-btn" data-damage-formula="${esc(uid)}" data-damage-char="${esc(String(characterId))}" data-damage-attack="${esc(attackKey)}" data-damage-side="${esc(view.side || "")}"
+    title="${DAMAGE_INDEX_CONDITIONS}。クリックで計算式／ダメ計は「ダメ計」から">火力指数 ${value}</button>
+   <button type="button" class="btn-sm" data-damage-char="${esc(String(characterId))}" data-damage-attack="${esc(attackKey)}" data-damage-side="${esc(view.side || "")}" style="font-size:11px;" title="詳細なダメージ計算を開く">ダメ計</button>
   </span>
   ${formulaHtml ? `<div id="${esc(uid)}" class="hidden" style="width:min(100%,420px);">${formulaHtml}</div>` : ""}
  </span>`;
@@ -21009,8 +21143,9 @@ function renderSpecialSkillPriorityPanel(form, conflicts, prevValues){
  const prev = prevValues || {};
  list.innerHTML = items.map(c=>{
   const name = c.name;
-  const key = "ssp_"+name;
-  const cur = prev[key] || prev[name] || "stack";
+  const ckey = c.conflictKey || name;
+  const key = "ssp_"+ckey;
+  const cur = prev[key] || prev[ckey] || prev[name] || "stack";
   const opts = [{ id:"stack", label:"すべて加算" }]
    .concat((c.sources||[]).map(s=>({ id:s.id, label:s.label+"を優先" })));
   // 重複 id 除去
@@ -21019,7 +21154,7 @@ function renderSpecialSkillPriorityPanel(form, conflicts, prevValues){
   return `<div style="margin:0 0 8px;padding:8px;border:1px solid rgba(0,86,179,.2);border-radius:8px;background:#fff;">
    <div class="mini" style="font-weight:700;margin-bottom:4px;">${esc(name)}</div>
    <div class="mini" style="margin-bottom:4px;color:#666;">競合：${esc((c.sources||[]).map(s=>s.label).join(" ／ "))}</div>
-   <select class="input" name="${esc(key)}" data-ssp-name="${esc(name)}">
+   <select class="input" name="${esc(key)}" data-ssp-name="${esc(ckey)}">
     ${uniq.map(o=>`<option value="${esc(o.id)}" ${cur===o.id?"selected":""}>${esc(o.label)}</option>`).join("")}
    </select>
   </div>`;
@@ -21572,12 +21707,12 @@ function rebuildAllyStatsPanel(form, selfCharId){
  const panel = form.querySelector("[data-ally-stats-panel]");
  if(!panel) return;
  const items = (typeof collectAllySkillSlotsFromForm==="function") ? collectAllySkillSlotsFromForm(form) : [];
- // 蓄積を持つ他キャラだけ
+ // 蓄積・逆相など参照ステを使う特殊スキルを持つ他キャラ
  const seen = new Map();
  items.forEach(it=>{
   if(!it||!it.pack) return;
   const ss = it.pack.specialSkills||{};
-  const hasAcc = ss["蓄積"] && ss["蓄積"].enabled;
+  const hasAcc = (ss["蓄積"] && ss["蓄積"].enabled) || (ss["逆相"] && ss["逆相"].enabled);
   if(!hasAcc) return;
   const key = String(it.charId)+"|"+String(it.side||"");
   if(seen.has(key)) return;
@@ -21587,8 +21722,8 @@ function rebuildAllyStatsPanel(form, selfCharId){
   panel.innerHTML = "";
   return;
  }
- let html = `<div class="mini" style="font-weight:700;margin:8px 0 4px;">他キャラステータス（蓄積など用）</div>
-  <p class="mini" style="color:#666;">蓄積の参照元になるキャラのステを変更できます。空欄はキャラデータ値を使用。</p>`;
+ let html = `<div class="mini" style="font-weight:700;margin:8px 0 4px;">他キャラステータス（蓄積・逆相など用）</div>
+  <p class="mini" style="color:#666;">選択した他キャラの参照ステを自由に変更できます。入力値が優先され、空欄はキャラデータ値を使用。</p>`;
  seen.forEach((it,key)=>{
   const st = (it.pack.stats||{});
   const pref = "allyStat_"+String(it.charId)+"_"+String(it.side||"before")+"_";
@@ -21597,8 +21732,9 @@ function rebuildAllyStatsPanel(form, selfCharId){
    <div class="damage-grid">
     ${["yangAtk","yinAtk","yangDef","yinDef","speed","hp"].map(k=>{
      const labels={yangAtk:"陽攻",yinAtk:"陰攻",yangDef:"陽防",yinDef:"陰防",speed:"速力",hp:"体力"};
-     const v = form.querySelector(`[name="${pref}${k}"]`)?.value ?? "";
-     return `<label>${labels[k]}<input class="input" type="number" name="${pref}${k}" value="${esc(v)}" placeholder="${esc(st[k]??"")}"></label>`;
+     const existing = form.querySelector(`[name="${pref}${k}"]`)?.value;
+     const v = (existing != null && existing !== "") ? existing : (st[k] != null && st[k] !== "" ? st[k] : "");
+     return `<label>${labels[k]}<input class="input" type="number" name="${pref}${k}" value="${esc(v)}" placeholder="${esc(st[k]??"")}" data-ally-stat="1"></label>`;
     }).join("")}
    </div>
   </div>`;
@@ -22286,6 +22422,16 @@ function openDamageCalculator(charId, attackKey, side){
 }
 
 document.addEventListener("click",ev=>{
+ const formulaBtn = ev.target.closest?.("[data-damage-formula]");
+ if(formulaBtn){
+  const id = formulaBtn.getAttribute("data-damage-formula");
+  const box = id && document.getElementById(id);
+  if(box){
+   box.classList.toggle("hidden");
+   ev.preventDefault();
+   return;
+  }
+ }
  const button = ev.target.closest?.("[data-damage-char]");
  if(button) openDamageCalculator(button.dataset.damageChar,button.dataset.damageAttack,button.dataset.damageSide);
 });
