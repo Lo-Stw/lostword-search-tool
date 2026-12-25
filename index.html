@@ -132,6 +132,22 @@ header .notice .tagline{display:block;margin-bottom:4px;font-weight:700;color:#f
  margin-bottom:10px;border:1px solid var(--lw-border);border-radius:12px;
  overflow:hidden;background:rgba(255,252,245,.55)
 }
+.acc-section.open{
+ overflow:visible;
+ position:relative;
+ z-index:20;
+}
+.acc-section.open .acc-body{
+ overflow:visible;
+ position:relative;
+ z-index:21;
+}
+.acc-section.open .suggest-wrap.suggest-open{
+ z-index:500;
+}
+.acc-section.open .suggest-list{
+ z-index:501;
+}
 .acc-head{
  display:flex;align-items:center;justify-content:space-between;gap:8px;
  width:100%;padding:11px 14px;margin:0;border:0;
@@ -148,7 +164,10 @@ header .notice .tagline{display:block;margin-bottom:4px;font-weight:700;color:#f
  border-bottom:1px solid var(--lw-border)
 }
 .suggest-wrap{position:relative;z-index:1}
-.suggest-wrap.suggest-open{z-index:400}
+.suggest-wrap.suggest-open{z-index:500}
+#searchPage .acc-section.open{overflow:visible}
+#searchPage .acc-body{overflow:visible !important}
+#searchPage .suggest-list{max-height:min(280px,50vh)}
 .suggest-list{
  position:absolute;left:0;right:0;top:calc(100% + 2px);z-index:401;
  background:#fffef8;border:1px solid var(--lw-border);border-radius:10px;
@@ -3051,14 +3070,56 @@ details.spell-effect-acc .spell-effect-body{margin-top:6px}
 <div class="acc-section" data-acc id="skillSearchSection">
 <button type="button" class="acc-head">通常スキル <span class="acc-icon">▼</span></button>
 <div class="acc-body">
- <div class="mini" style="margin-bottom:8px;color:#666;">スキル名・効果テキスト（つよさ上昇など）で絞り込み</div>
- <div class="suggest-wrap" style="margin-bottom:8px;">
+ <div class="mini" style="margin-bottom:8px;color:#666;">スキル名・効果種類（押すと詳細）・再使用ターン数で絞り込み</div>
+ <div class="suggest-wrap" style="margin-bottom:10px;">
   <input id="qSkill" class="input" placeholder="スキル名" autocomplete="off">
   <div id="qSkillSuggest" class="suggest-list" role="listbox"></div>
  </div>
- <div class="suggest-wrap">
-  <input id="qSkillEffect" class="input" placeholder="効果キーワード（例：陽攻・毒霧・霊力）" autocomplete="off">
-  <div id="qSkillEffectSuggest" class="suggest-list" role="listbox"></div>
+ <div class="mini" style="font-weight:700;margin:0 0 4px;">効果の種類（複数可）</div>
+ <div id="skillFxTypes" class="buttons" style="margin-bottom:8px;">
+  <button type="button" class="filter" data-skill-fx="rankUp">つよさ上昇</button>
+  <button type="button" class="filter" data-skill-fx="rankDown">つよさ低下</button>
+  <button type="button" class="filter" data-skill-fx="abnormal">結界異常付与</button>
+  <button type="button" class="filter" data-skill-fx="abnormalHeal">結界異常回復</button>
+  <button type="button" class="filter" data-skill-fx="barrier">結界増加</button>
+  <button type="button" class="filter" data-skill-fx="spirit">霊力増加</button>
+  <button type="button" class="filter" data-skill-fx="heal">体力回復</button>
+  <button type="button" class="filter" data-skill-fx="banRelease">禁止解除</button>
+ </div>
+ <div id="skillFxDetail" style="display:none;margin:0 0 10px;padding:10px;border:1px solid rgba(0,86,179,.25);border-radius:10px;background:rgba(240,248,255,.9);">
+  <div data-skill-fx-detail="rankUp" class="hidden">
+   <div class="mini" style="font-weight:700;margin-bottom:4px;">つよさ上昇：ステータス</div>
+   <div class="buttons" id="skillFxStatUp"></div>
+  </div>
+  <div data-skill-fx-detail="rankDown" class="hidden">
+   <div class="mini" style="font-weight:700;margin-bottom:4px;">つよさ低下：ステータス</div>
+   <div class="buttons" id="skillFxStatDown"></div>
+  </div>
+  <div data-skill-fx-detail="abnormal" class="hidden">
+   <div class="mini" style="font-weight:700;margin-bottom:4px;">結界異常名（任意・複数可）</div>
+   <div class="buttons" id="skillFxAbnormal"></div>
+   <input id="qSkillAbnormal" class="input" style="margin-top:6px;" placeholder="異常名を追加入力（例：毒霧）">
+  </div>
+  <div data-skill-fx-detail="abnormalHeal" class="hidden">
+   <div class="mini" style="color:#666;">結界異常を回復するスキルに一致</div>
+  </div>
+  <div data-skill-fx-detail="barrier" class="hidden">
+   <div class="mini" style="color:#666;">結界を増加するスキルに一致</div>
+  </div>
+  <div data-skill-fx-detail="spirit" class="hidden">
+   <div class="mini" style="color:#666;">霊力を上昇するスキルに一致</div>
+  </div>
+  <div data-skill-fx-detail="heal" class="hidden">
+   <div class="mini" style="color:#666;">体力を回復するスキルに一致</div>
+  </div>
+  <div data-skill-fx-detail="banRelease" class="hidden">
+   <div class="mini" style="color:#666;">禁止解除を含むスキルに一致</div>
+  </div>
+ </div>
+ <div class="mini" style="font-weight:700;margin:0 0 4px;">再使用ターン数</div>
+ <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:4px;">
+  <input id="qSkillCd" class="input" type="number" min="0" step="1" placeholder="例：4" style="width:7rem;">
+  <span class="mini" style="color:#666;">空欄＝指定なし（完全一致）</span>
  </div>
 </div>
 </div>
@@ -3066,18 +3127,65 @@ details.spell-effect-acc .spell-effect-body{margin-top:6px}
 <div class="acc-section" data-acc id="traitSearchSection">
 <button type="button" class="acc-head">特性 <span class="acc-icon">▼</span></button>
 <div class="acc-body">
- <div class="mini" style="margin-bottom:8px;color:#666;">特性名・発動条件・効果で絞り込み</div>
- <div class="suggest-wrap" style="margin-bottom:8px;">
+ <div class="mini" style="margin-bottom:8px;color:#666;">特性名・発動条件（選択）・発動効果（押すと詳細）で絞り込み</div>
+ <div class="suggest-wrap" style="margin-bottom:10px;">
   <input id="qTrait" class="input" placeholder="特性名" autocomplete="off">
   <div id="qTraitSuggest" class="suggest-list" role="listbox"></div>
  </div>
- <div class="suggest-wrap" style="margin-bottom:8px;">
-  <input id="qTraitTrigger" class="input" placeholder="発動条件（例：攻撃された時・ターン開始時）" autocomplete="off">
-  <div id="qTraitTriggerSuggest" class="suggest-list" role="listbox"></div>
+ <div class="mini" style="font-weight:700;margin:0 0 4px;">発動条件（複数可）</div>
+ <div id="traitTriggerTypes" class="buttons" style="margin-bottom:8px;">
+  <button type="button" class="filter" data-trait-trigger="攻撃された時">攻撃された時</button>
+  <button type="button" class="filter" data-trait-trigger="攻撃された後">攻撃された後</button>
+  <button type="button" class="filter" data-trait-trigger="ターン開始時">ターン開始時</button>
+  <button type="button" class="filter" data-trait-trigger="体力条件">体力条件</button>
  </div>
- <div class="suggest-wrap">
-  <input id="qTraitEffect" class="input" placeholder="効果キーワード" autocomplete="off">
-  <div id="qTraitEffectSuggest" class="suggest-list" role="listbox"></div>
+ <div id="traitTriggerDetail" class="hidden" style="margin:0 0 10px;padding:8px;border:1px solid rgba(0,86,179,.2);border-radius:8px;background:rgba(240,248,255,.9);">
+  <div class="mini">体力条件：以下（%）</div>
+  <input id="qTraitHpAtMost" class="input" type="number" min="0" max="100" placeholder="例：50" style="width:8rem;">
+ </div>
+ <div class="mini" style="font-weight:700;margin:0 0 4px;">発動効果（複数可）</div>
+ <div id="traitFxTypes" class="buttons" style="margin-bottom:8px;">
+  <button type="button" class="filter" data-trait-fx="damageReduce">ダメージ軽減</button>
+  <button type="button" class="filter" data-trait-fx="rankUp">つよさ上昇</button>
+  <button type="button" class="filter" data-trait-fx="rankDown">つよさ低下</button>
+  <button type="button" class="filter" data-trait-fx="abnormal">結界異常付与</button>
+  <button type="button" class="filter" data-trait-fx="abnormalHeal">結界異常回復</button>
+  <button type="button" class="filter" data-trait-fx="barrier">結界増加</button>
+  <button type="button" class="filter" data-trait-fx="spirit">霊力増加</button>
+  <button type="button" class="filter" data-trait-fx="heal">体力回復</button>
+  <button type="button" class="filter" data-trait-fx="banRelease">禁止解除</button>
+ </div>
+ <div id="traitFxDetail" style="display:none;margin:0 0 6px;padding:10px;border:1px solid rgba(0,86,179,.25);border-radius:10px;background:rgba(240,248,255,.9);">
+  <div data-trait-fx-detail="damageReduce" class="hidden">
+   <div class="mini" style="font-weight:700;margin-bottom:4px;">ダメージ軽減の詳細</div>
+   <div class="buttons" id="traitFxReduceKind">
+    <button type="button" class="filter" data-trait-reduce-kind="all">全体</button>
+    <button type="button" class="filter" data-trait-reduce-kind="yang">陽気</button>
+    <button type="button" class="filter" data-trait-reduce-kind="yin">陰気</button>
+    <button type="button" class="filter" data-trait-reduce-kind="race">種族</button>
+    <button type="button" class="filter" data-trait-reduce-kind="bullet">弾種</button>
+   </div>
+   <input id="qTraitReduceRace" class="input" style="margin-top:6px;" placeholder="種族キーワード（任意）">
+   <div class="mini" style="margin-top:6px;">弾種（任意）</div>
+   <div class="buttons" id="traitFxReduceBullet"></div>
+  </div>
+  <div data-trait-fx-detail="rankUp" class="hidden">
+   <div class="mini" style="font-weight:700;margin-bottom:4px;">つよさ上昇：ステータス</div>
+   <div class="buttons" id="traitFxStatUp"></div>
+  </div>
+  <div data-trait-fx-detail="rankDown" class="hidden">
+   <div class="mini" style="font-weight:700;margin-bottom:4px;">つよさ低下：ステータス</div>
+   <div class="buttons" id="traitFxStatDown"></div>
+  </div>
+  <div data-trait-fx-detail="abnormal" class="hidden">
+   <div class="mini" style="font-weight:700;margin-bottom:4px;">結界異常名</div>
+   <div class="buttons" id="traitFxAbnormal"></div>
+  </div>
+  <div data-trait-fx-detail="abnormalHeal" class="hidden"><div class="mini" style="color:#666;">結界異常回復を持つ特性</div></div>
+  <div data-trait-fx-detail="barrier" class="hidden"><div class="mini" style="color:#666;">結界増加を持つ特性</div></div>
+  <div data-trait-fx-detail="spirit" class="hidden"><div class="mini" style="color:#666;">霊力増加を持つ特性</div></div>
+  <div data-trait-fx-detail="heal" class="hidden"><div class="mini" style="color:#666;">体力回復を持つ特性</div></div>
+  <div data-trait-fx-detail="banRelease" class="hidden"><div class="mini" style="color:#666;">禁止解除を持つ特性</div></div>
  </div>
 </div>
 </div>
@@ -3722,9 +3830,8 @@ details.spell-effect-acc .spell-effect-body{margin-top:6px}
   <input id="aBgmArranger" class="input" placeholder="編曲者名" style="margin-bottom:6px;">
   <div class="mini" style="margin:4px 0;">作詞者</div>
   <input id="aBgmLyricist" class="input" placeholder="作詞者名" style="margin-bottom:6px;">
-  <div class="mini" style="margin:4px 0;">ボーカル（複数登録できます）</div>
+  <div class="mini" style="margin:4px 0;">ボーカル（複数は「・」で区切って1欄に）</div>
   <div id="bgmVocalsEditor"></div>
-  <button type="button" class="btn-add" id="addBgmVocalBtn" style="margin-bottom:8px;">＋ ボーカルを追加</button>
   <div class="mini" style="margin:4px 0;">原曲名（複数登録できます）</div>
   <div id="bgmOriginalsEditor"></div>
   <button type="button" class="btn-add" id="addBgmOriginalBtn" style="margin-bottom:8px;">＋ 原曲名を追加</button>
@@ -4666,7 +4773,9 @@ const selected={
  zoneTarget:[], zoneStat:[], reverseDownStat:[], reverseFromStat:[], reverseToStat:[],
  gaugeDelayTarget:[], chikuKind:[], chikuTarget:[],
  favTarget:[], unfavTarget:[], skillCdTarget:[], unityStat:[], unityTarget:[],
- fastTarget:[], fastCount:[], chargeTarget:[], chargeCount:[], persistBuffStat:[], persistDebuffStat:[], persistBuffStage:"", persistDebuffStage:"", resistStage:[], favRatio:"", unfavRatio:""
+ fastTarget:[], fastCount:[], chargeTarget:[], chargeCount:[],
+ skillFx:[], skillFxStatUp:[], skillFxStatDown:[], skillFxAbnormal:[],
+ traitTrigger:[], traitFx:[], traitFxStatUp:[], traitFxStatDown:[], traitFxAbnormal:[], traitFxReduceKind:[], persistBuffStat:[], persistDebuffStat:[], persistBuffStage:"", persistDebuffStage:"", resistStage:[], favRatio:"", unfavRatio:""
 };
 const AB_TARGETS=["自身","味方全体"];
 const AB_CONV_KINDS=["攻Rank上昇","防Rank上昇","速Rank上昇","霊力上昇","体力回復"];
@@ -8092,26 +8201,369 @@ function initSearchSuggest(){
   return filterJa(src.bgmArtists, q);
  });
  // 通常スキル
- bindSuggest("qSkill", "qSkillSuggest", (q)=>{
+ 
+/** 通常スキル検索：効果種類チップと詳細 */
+function skillFxHas(type){
+ return Array.isArray(selected.skillFx) && selected.skillFx.includes(type);
+}
+function refreshSkillFxDetailPanels(){
+ const box = document.getElementById("skillFxDetail");
+ if(!box) return;
+ const active = Array.isArray(selected.skillFx) ? selected.skillFx : [];
+ box.style.display = active.length ? "block" : "none";
+ box.querySelectorAll("[data-skill-fx-detail]").forEach(el=>{
+  const t = el.getAttribute("data-skill-fx-detail");
+  el.classList.toggle("hidden", !active.includes(t));
+ });
+}
+function renderSkillFxStatChips(){
+ const stats = (typeof STATS !== "undefined" ? STATS : ["陽攻","陰攻","陽防","陰防","速力","命中","回避","注目","CRI攻撃","CRI命中","CRI回避","CRI防御"]);
+ const fill = (id, key)=>{
+  const el = document.getElementById(id);
+  if(!el) return;
+  const cur = selected[key] || [];
+  el.innerHTML = stats.map(s=>{
+   const on = cur.includes(s) ? " on" : "";
+   return `<button type="button" class="filter${on}" data-skill-fx-stat="${key}" data-value="${esc(s)}">${esc(s)}</button>`;
+  }).join("");
+ };
+ fill("skillFxStatUp", "skillFxStatUp");
+ fill("skillFxStatDown", "skillFxStatDown");
+ const abs = (typeof ABNORMAL !== "undefined" ? ABNORMAL : ["毒霧","帯電","燃焼","凍結","暗闇"]);
+ const abEl = document.getElementById("skillFxAbnormal");
+ if(abEl){
+  const cur = selected.skillFxAbnormal || [];
+  abEl.innerHTML = abs.map(s=>{
+   const on = cur.includes(s) ? " on" : "";
+   return `<button type="button" class="filter${on}" data-skill-fx-ab="${esc(s)}">${esc(s)}</button>`;
+  }).join("");
+ }
+}
+
+/** 特性検索：発動条件・効果 */
+function refreshTraitFxDetailPanels(){
+ const box = document.getElementById("traitFxDetail");
+ if(!box) return;
+ const active = Array.isArray(selected.traitFx) ? selected.traitFx : [];
+ box.style.display = active.length ? "block" : "none";
+ box.querySelectorAll("[data-trait-fx-detail]").forEach(el=>{
+  const t = el.getAttribute("data-trait-fx-detail");
+  el.classList.toggle("hidden", !active.includes(t));
+ });
+ const td = document.getElementById("traitTriggerDetail");
+ if(td) td.classList.toggle("hidden", !(selected.traitTrigger||[]).includes("体力条件"));
+}
+function renderTraitFxChips(){
+ const stats = (typeof STATS !== "undefined" ? STATS : ["陽攻","陰攻","陽防","陰防","速力","命中","回避","注目","CRI攻撃","CRI命中","CRI回避","CRI防御"]);
+ const fill = (id, key)=>{
+  const el = document.getElementById(id);
+  if(!el) return;
+  const cur = selected[key] || [];
+  el.innerHTML = stats.map(s=>{
+   const on = cur.includes(s) ? " on" : "";
+   return `<button type="button" class="filter${on}" data-trait-fx-stat="${key}" data-value="${esc(s)}">${esc(s)}</button>`;
+  }).join("");
+ };
+ fill("traitFxStatUp", "traitFxStatUp");
+ fill("traitFxStatDown", "traitFxStatDown");
+ const abs = (typeof ABNORMAL !== "undefined" ? ABNORMAL : ["毒霧","帯電","燃焼","凍結","暗闇"]);
+ const abEl = document.getElementById("traitFxAbnormal");
+ if(abEl){
+  const cur = selected.traitFxAbnormal || [];
+  abEl.innerHTML = abs.map(s=>{
+   const on = cur.includes(s) ? " on" : "";
+   return `<button type="button" class="filter${on}" data-trait-fx-ab="${esc(s)}">${esc(s)}</button>`;
+  }).join("");
+ }
+ const bullets = (typeof BULLETS !== "undefined" ? BULLETS : []).map(x=> Array.isArray(x)?x[0]:x).filter(Boolean);
+ const bEl = document.getElementById("traitFxReduceBullet");
+ if(bEl){
+  bEl.innerHTML = bullets.slice(0, 24).map(s=>{
+   // not multi-select state for bullet - use trait race text field style; skip chips if too many
+   return `<button type="button" class="filter" data-trait-reduce-bullet="${esc(String(s))}">${esc(String(s))}</button>`;
+  }).join("");
+ }
+}
+function bindTraitFxSearch(){
+ const trig = document.getElementById("traitTriggerTypes");
+ if(trig && !trig.dataset.bound){
+  trig.dataset.bound = "1";
+  trig.addEventListener("click", ev=>{
+   const btn = ev.target.closest("[data-trait-trigger]");
+   if(!btn) return;
+   const t = btn.getAttribute("data-trait-trigger");
+   if(!Array.isArray(selected.traitTrigger)) selected.traitTrigger = [];
+   const i = selected.traitTrigger.indexOf(t);
+   if(i>=0) selected.traitTrigger.splice(i,1); else selected.traitTrigger.push(t);
+   btn.classList.toggle("on", selected.traitTrigger.includes(t));
+   refreshTraitFxDetailPanels();
+   try{ if(typeof applyFilters==="function") applyFilters(); else if(typeof render==="function") render(); }catch(e){}
+  });
+ }
+ const types = document.getElementById("traitFxTypes");
+ if(types && !types.dataset.bound){
+  types.dataset.bound = "1";
+  types.addEventListener("click", ev=>{
+   const btn = ev.target.closest("[data-trait-fx]");
+   if(!btn) return;
+   const t = btn.getAttribute("data-trait-fx");
+   if(!Array.isArray(selected.traitFx)) selected.traitFx = [];
+   const i = selected.traitFx.indexOf(t);
+   if(i>=0) selected.traitFx.splice(i,1); else selected.traitFx.push(t);
+   btn.classList.toggle("on", selected.traitFx.includes(t));
+   refreshTraitFxDetailPanels();
+   try{ if(typeof applyFilters==="function") applyFilters(); else if(typeof render==="function") render(); }catch(e){}
+  });
+ }
+ document.addEventListener("click", ev=>{
+  const st = ev.target.closest("[data-trait-fx-stat]");
+  if(st){
+   const key = st.getAttribute("data-trait-fx-stat");
+   const val = st.getAttribute("data-value");
+   if(!selected[key]) selected[key] = [];
+   const i = selected[key].indexOf(val);
+   if(i>=0) selected[key].splice(i,1); else selected[key].push(val);
+   st.classList.toggle("on", selected[key].includes(val));
+   try{ if(typeof applyFilters==="function") applyFilters(); else if(typeof render==="function") render(); }catch(e){}
+   return;
+  }
+  const ab = ev.target.closest("[data-trait-fx-ab]");
+  if(ab){
+   const val = ab.getAttribute("data-trait-fx-ab");
+   if(!Array.isArray(selected.traitFxAbnormal)) selected.traitFxAbnormal = [];
+   const i = selected.traitFxAbnormal.indexOf(val);
+   if(i>=0) selected.traitFxAbnormal.splice(i,1); else selected.traitFxAbnormal.push(val);
+   ab.classList.toggle("on", selected.traitFxAbnormal.includes(val));
+   try{ if(typeof applyFilters==="function") applyFilters(); else if(typeof render==="function") render(); }catch(e){}
+   return;
+  }
+  const rk = ev.target.closest("[data-trait-reduce-kind]");
+  if(rk){
+   const val = rk.getAttribute("data-trait-reduce-kind");
+   if(!Array.isArray(selected.traitFxReduceKind)) selected.traitFxReduceKind = [];
+   const i = selected.traitFxReduceKind.indexOf(val);
+   if(i>=0) selected.traitFxReduceKind.splice(i,1); else selected.traitFxReduceKind.push(val);
+   rk.classList.toggle("on", selected.traitFxReduceKind.includes(val));
+   try{ if(typeof applyFilters==="function") applyFilters(); else if(typeof render==="function") render(); }catch(e){}
+   return;
+  }
+  const rb = ev.target.closest("[data-trait-reduce-bullet]");
+  if(rb){
+   const val = rb.getAttribute("data-trait-reduce-bullet");
+   // store on selected.traitFxAbnormal-like: use qTraitReduceRace field style via data
+   if(!Array.isArray(selected.traitFxReduceBullet)) selected.traitFxReduceBullet = [];
+   const i = selected.traitFxReduceBullet.indexOf(val);
+   if(i>=0) selected.traitFxReduceBullet.splice(i,1); else selected.traitFxReduceBullet.push(val);
+   rb.classList.toggle("on", selected.traitFxReduceBullet.includes(val));
+   try{ if(typeof applyFilters==="function") applyFilters(); else if(typeof render==="function") render(); }catch(e){}
+  }
+ });
+ ["qTraitHpAtMost","qTraitReduceRace"].forEach(id=>{
+  const el = document.getElementById(id);
+  if(el && !el.dataset.bound){
+   el.dataset.bound = "1";
+   el.addEventListener("input", ()=>{ try{ if(typeof applyFilters==="function") applyFilters(); else if(typeof render==="function") render(); }catch(e){} });
+  }
+ });
+ if(!Array.isArray(selected.traitFxReduceBullet)) selected.traitFxReduceBullet = [];
+ renderTraitFxChips();
+ refreshTraitFxDetailPanels();
+}
+function traitHasDamageReduce(tr){
+ if(!tr) return false;
+ if(tr.allReduce || tr.yangReduce || tr.yinReduce || tr.reduce) return true;
+ if(tr.race || tr.bulletType) return true;
+ if(Array.isArray(tr.extraReductions) && tr.extraReductions.length) return true;
+ if(tr.type === "ダメージ軽減") return true;
+ return false;
+}
+function traitMatchesDamageReduceDetail(tr){
+ const kinds = selected.traitFxReduceKind || [];
+ if(!kinds.length) return traitHasDamageReduce(tr);
+ const ok = kinds.some(k=>{
+  if(k === "all") return !!(tr.allReduce || (tr.reduce && !tr.race && !tr.bulletType && !tr.yangReduce && !tr.yinReduce));
+  if(k === "yang") return !!(tr.yangReduce);
+  if(k === "yin") return !!(tr.yinReduce);
+  if(k === "race"){
+   if(!(tr.race || (tr.reduce && tr.race))) return false;
+   const q = (document.getElementById("qTraitReduceRace")?.value || "").trim();
+   if(q) return textIncludesNorm(tr.race, q);
+   return true;
+  }
+  if(k === "bullet"){
+   const need = selected.traitFxReduceBullet || [];
+   if(!tr.bulletType) return false;
+   if(!need.length) return true;
+   return need.some(b => textIncludesNorm(tr.bulletType, b) || String(tr.bulletType)===String(b));
+  }
+  return false;
+ });
+ return ok;
+}
+function traitMatchesSearchFilters(tr){
+ if(!tr) return false;
+ const qTrait = (document.getElementById("qTrait")?.value || "").trim();
+ if(qTrait && !textIncludesNorm(tr.name, qTrait)) return false;
+ const triggers = selected.traitTrigger || [];
+ if(triggers.length){
+  const trigOk = triggers.some(tg=>{
+   if(tg === "体力条件"){
+    const hp = (document.getElementById("qTraitHpAtMost")?.value || "").trim();
+    if(tr.hpAtMost !== "" && tr.hpAtMost != null){
+     if(hp === "") return true;
+     return String(tr.hpAtMost) === String(hp) || Number(tr.hpAtMost) === Number(hp);
+    }
+    return /体力/.test(String(tr.trigger||""));
+   }
+   const nt = typeof normalizeTraitTrigger === "function" ? normalizeTraitTrigger(tr.trigger) : String(tr.trigger||"");
+   return nt === tg || textIncludesNorm(tr.trigger, tg);
+  });
+  if(!trigOk) return false;
+ }
+ const types = selected.traitFx || [];
+ if(!types.length) return true;
+ const fx = tr.effects || {};
+ return types.every(type=>{
+  if(type === "damageReduce") return traitMatchesDamageReduceDetail(tr);
+  if(type === "rankUp" || type === "rankDown" || type === "abnormal" || type === "abnormalHeal" || type === "barrier" || type === "spirit" || type === "heal" || type === "banRelease"){
+   const opts = {
+    stats: type === "rankUp" ? (selected.traitFxStatUp||[]) : (type === "rankDown" ? (selected.traitFxStatDown||[]) : []),
+    abnormals: selected.traitFxAbnormal || []
+   };
+   if(typeof skillEffectBagMatches === "function") return skillEffectBagMatches(fx, type, opts);
+  }
+  return true;
+ });
+}
+
+function bindSkillFxSearch(){
+ const types = document.getElementById("skillFxTypes");
+ if(types && !types.dataset.bound){
+  types.dataset.bound = "1";
+  types.addEventListener("click", ev=>{
+   const btn = ev.target.closest("[data-skill-fx]");
+   if(!btn) return;
+   const t = btn.getAttribute("data-skill-fx");
+   if(!Array.isArray(selected.skillFx)) selected.skillFx = [];
+   const i = selected.skillFx.indexOf(t);
+   if(i >= 0) selected.skillFx.splice(i, 1);
+   else selected.skillFx.push(t);
+   btn.classList.toggle("on", selected.skillFx.includes(t));
+   refreshSkillFxDetailPanels();
+   try{ if(typeof applyFilters === "function") applyFilters(); else if(typeof render === "function") render(); }catch(e){}
+  });
+ }
+ document.addEventListener("click", ev=>{
+  const st = ev.target.closest("[data-skill-fx-stat]");
+  if(st){
+   const key = st.getAttribute("data-skill-fx-stat");
+   const val = st.getAttribute("data-value");
+   if(!selected[key]) selected[key] = [];
+   const i = selected[key].indexOf(val);
+   if(i >= 0) selected[key].splice(i, 1);
+   else selected[key].push(val);
+   st.classList.toggle("on", selected[key].includes(val));
+   try{ if(typeof applyFilters === "function") applyFilters(); else if(typeof render === "function") render(); }catch(e){}
+   return;
+  }
+  const ab = ev.target.closest("[data-skill-fx-ab]");
+  if(ab){
+   const val = ab.getAttribute("data-skill-fx-ab");
+   if(!Array.isArray(selected.skillFxAbnormal)) selected.skillFxAbnormal = [];
+   const i = selected.skillFxAbnormal.indexOf(val);
+   if(i >= 0) selected.skillFxAbnormal.splice(i, 1);
+   else selected.skillFxAbnormal.push(val);
+   ab.classList.toggle("on", selected.skillFxAbnormal.includes(val));
+   try{ if(typeof applyFilters === "function") applyFilters(); else if(typeof render === "function") render(); }catch(e){}
+  }
+ });
+ const abIn = document.getElementById("qSkillAbnormal");
+ if(abIn && !abIn.dataset.bound){
+  abIn.dataset.bound = "1";
+  abIn.addEventListener("change", ()=>{
+   const v = String(abIn.value||"").trim();
+   if(v){
+    if(!Array.isArray(selected.skillFxAbnormal)) selected.skillFxAbnormal = [];
+    if(!selected.skillFxAbnormal.includes(v)) selected.skillFxAbnormal.push(v);
+    abIn.value = "";
+    renderSkillFxStatChips();
+    try{ if(typeof applyFilters === "function") applyFilters(); else if(typeof render === "function") render(); }catch(e){}
+   }
+  });
+ }
+ const cd = document.getElementById("qSkillCd");
+ if(cd && !cd.dataset.bound){
+  cd.dataset.bound = "1";
+  cd.addEventListener("input", ()=>{
+   try{ if(typeof applyFilters === "function") applyFilters(); else if(typeof render === "function") render(); }catch(e){}
+  });
+ }
+ renderSkillFxStatChips();
+ refreshSkillFxDetailPanels();
+}
+function skillEffectBagMatches(fx, type, opts){
+ if(!fx || typeof fx !== "object") return false;
+ opts = opts || {};
+ if(type === "rankUp"){
+  const ranks = (fx.ranks||[]).filter(r=>r && /アップ|上昇/.test(String(r.dir||"")));
+  if(!ranks.length) return false;
+  const need = opts.stats || [];
+  if(need.length) return ranks.some(r=> need.includes(String(r.stat||"")));
+  return true;
+ }
+ if(type === "rankDown"){
+  const ranks = (fx.ranks||[]).filter(r=>r && /ダウン|低下/.test(String(r.dir||"")));
+  if(!ranks.length) return false;
+  const need = opts.stats || [];
+  if(need.length) return ranks.some(r=> need.includes(String(r.stat||"")));
+  return true;
+ }
+ if(type === "abnormal"){
+  const list = fx.barrierAbnormals || [];
+  if(!list.length) return false;
+  const need = opts.abnormals || [];
+  if(!need.length) return true;
+  return list.some(x=>{
+   const n = String(x && (x.name || x.abnormal || x.type) || "");
+   return need.some(k=> textIncludesNorm(n, k) || n === k);
+  });
+ }
+ if(type === "abnormalHeal") return Array.isArray(fx.barrierHeals) && fx.barrierHeals.length > 0;
+ if(type === "barrier") return Array.isArray(fx.barriers) && fx.barriers.length > 0;
+ if(type === "spirit") return Array.isArray(fx.spiritPowers) && fx.spiritPowers.length > 0;
+ if(type === "heal") return Array.isArray(fx.heals) && fx.heals.length > 0;
+ if(type === "banRelease") return Array.isArray(fx.banReleases) && fx.banReleases.length > 0;
+ return false;
+}
+function skillMatchesSearchFilters(sk){
+ if(!sk) return false;
+ const qSkill = (document.getElementById("qSkill")?.value || "").trim();
+ const qCd = (document.getElementById("qSkillCd")?.value || "").trim();
+ if(qSkill && !textIncludesNorm(sk.name, qSkill)) return false;
+ if(qCd !== ""){
+  const cd = String(sk.cooldown ?? sk.cd ?? "").trim();
+  if(cd !== String(qCd) && String(Number(cd)) !== String(Number(qCd))) return false;
+ }
+ const types = selected.skillFx || [];
+ if(!types.length) return true;
+ const fx = sk.effects || {};
+ return types.every(type=>{
+  const opts = {
+   stats: type === "rankUp" ? (selected.skillFxStatUp||[]) : (type === "rankDown" ? (selected.skillFxStatDown||[]) : []),
+   abnormals: selected.skillFxAbnormal || []
+  };
+  return skillEffectBagMatches(fx, type, opts);
+ });
+}
+
+bindSuggest("qSkill", "qSkillSuggest", (q)=>{
   const src = collectSuggestSources();
   return filterJa(src.skillNames, q);
- });
- bindSuggest("qSkillEffect", "qSkillEffectSuggest", (q)=>{
-  const src = collectSuggestSources();
-  return filterJa(src.skillEffectHints, q);
  });
  // 特性
  bindSuggest("qTrait", "qTraitSuggest", (q)=>{
   const src = collectSuggestSources();
   return filterJa(src.traitNames, q);
- });
- bindSuggest("qTraitTrigger", "qTraitTriggerSuggest", (q)=>{
-  const src = collectSuggestSources();
-  return filterJa(src.traitTriggers, q);
- });
- bindSuggest("qTraitEffect", "qTraitEffectSuggest", (q)=>{
-  const src = collectSuggestSources();
-  return filterJa(src.traitEffectHints, q);
  });
 }
 
@@ -19123,38 +19575,34 @@ function search(skipHistory) {
   }
 
   // 通常スキル
-  if (qSkill || qSkillEffect) {
-   const ok = sides.some(p=>{
-    const skills = p.skills || [];
-    if (qSkill) {
-     if (!skills.some(sk => textIncludesNorm(sk && sk.name, qSkill))) return false;
-    }
-    if (qSkillEffect) {
-     const blob = packSkillEffectBlob(p);
-     if (!textIncludesNorm(blob, qSkillEffect)) return false;
-    }
-    return true;
-   });
-   if (!ok) return false;
+  {
+   const hasSkillFx = Array.isArray(selected.skillFx) && selected.skillFx.length > 0;
+   const qSkillCd = (document.getElementById("qSkillCd")?.value || "").trim();
+   if (qSkill || hasSkillFx || qSkillCd !== "") {
+    const ok = sides.some(p=>{
+     const skills = p.skills || [];
+     return skills.some(sk => {
+      if(typeof skillMatchesSearchFilters === "function") return skillMatchesSearchFilters(sk);
+      // fallback
+      if (qSkill && !textIncludesNorm(sk && sk.name, qSkill)) return false;
+      return true;
+     });
+    });
+    if (!ok) return false;
+   }
   }
 
   // 特性
-  if (qTrait || qTraitTrigger || qTraitEffect) {
-   const ok = sides.some(p=>{
-    const traits = p.traits || [];
-    if (qTrait) {
-     if (!traits.some(tr => textIncludesNorm(tr && tr.name, qTrait))) return false;
-    }
-    if (qTraitTrigger) {
-     if (!traits.some(tr => textIncludesNorm(tr && tr.trigger, qTraitTrigger))) return false;
-    }
-    if (qTraitEffect) {
-     const blob = packTraitEffectBlob(p);
-     if (!textIncludesNorm(blob, qTraitEffect)) return false;
-    }
-    return true;
-   });
-   if (!ok) return false;
+  {
+   const hasTraitTrig = Array.isArray(selected.traitTrigger) && selected.traitTrigger.length > 0;
+   const hasTraitFx = Array.isArray(selected.traitFx) && selected.traitFx.length > 0;
+   if (qTrait || hasTraitTrig || hasTraitFx) {
+    const ok = sides.some(p=>{
+     const traits = p.traits || [];
+     return traits.some(tr => typeof traitMatchesSearchFilters === "function" ? traitMatchesSearchFilters(tr) : textIncludesNorm(tr && tr.name, qTrait));
+    });
+    if (!ok) return false;
+   }
   }
 
   if (selected.type.length) {
@@ -21013,18 +21461,8 @@ function damageIndexHtml(characterId, attackKey, attack, view){
  if(!isAdmin() || attack.range === "補助" || !characterId || !view) return "";
  const index = getBaselineDamageIndex(attack,view);
  const value = index === null ? "データ不足" : damageDisplay(index);
- const formulaHtml = (index === null || typeof formatDamageIndexFormulaHtml !== "function")
-  ? ""
-  : formatDamageIndexFormulaHtml(attack, view);
- const uid = "didx-" + String(characterId) + "-" + String(attackKey) + "-" + String(view.side||"before");
- return `<span class="damage-index-wrap" style="display:inline-flex;flex-direction:column;align-items:flex-start;gap:2px;max-width:100%;">
-  <span style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;">
-   <button type="button" class="btn-sm damage-index-btn" data-damage-formula="${esc(uid)}" data-damage-char="${esc(String(characterId))}" data-damage-attack="${esc(attackKey)}" data-damage-side="${esc(view.side || "")}"
-    title="${DAMAGE_INDEX_CONDITIONS}。クリックで計算式／ダメ計は「ダメ計」から">火力指数 ${value}</button>
-   <button type="button" class="btn-sm" data-damage-char="${esc(String(characterId))}" data-damage-attack="${esc(attackKey)}" data-damage-side="${esc(view.side || "")}" style="font-size:11px;" title="詳細なダメージ計算を開く">ダメ計</button>
-  </span>
-  ${formulaHtml ? `<div id="${esc(uid)}" class="hidden" style="width:min(100%,420px);">${formulaHtml}</div>` : ""}
- </span>`;
+ return `<button type="button" class="btn-sm damage-index-btn" data-damage-char="${esc(String(characterId))}" data-damage-attack="${esc(attackKey)}" data-damage-side="${esc(view.side || "")}"
+  title="${DAMAGE_INDEX_CONDITIONS}。クリックで火力計算（計算式つき）">火力指数 ${value}</button>`;
 }
 
 const DAMAGE_STAT_FIELDS = [
@@ -21424,9 +21862,10 @@ function renderAllySkillPickerHtml(excludeCharId){
   .map(n=>`<label class="damage-check" style="margin:2px 6px 2px 0;"><input type="checkbox" data-ally-ss="${esc(n)}">${esc(n)}</label>`)
   .join("");
  return `
-  <details class="damage-ally-skills">
+  <details class="damage-ally-skills" open>
    <summary>他キャラクターのスキルを使用</summary>
-   <p class="mini">先に特殊スキルを選ぶと、それを持つキャラが一覧表示されます。複数選択可。選んだ特殊スキル（共鳴・響奏など）と、選んだキャラのスキル1〜4のバフ／デバフを火力計算に加えます。</p>
+   <p class="mini" style="line-height:1.5;">①特殊スキルを選ぶ → ②候補キャラが出る → ③<strong>各キャラの下の青い枠</strong>で陽攻・陰攻・速力などを変更（蓄積・逆相用）。キャラ／スキルにチェックを入れて計算に含めます。</p>
+   <p class="mini">選んだ特殊スキル（共鳴・響奏など）と、選んだキャラのスキル1〜4のバフ／デバフを火力計算に加えます。</p>
    <div data-special-priority-panel class="hidden" style="margin:8px 0;padding:10px;border:1px solid rgba(0,86,179,.3);border-radius:10px;background:rgba(240,248,255,.85);">
     <div class="mini" style="font-weight:700;color:#004085;margin-bottom:6px;">特殊スキルの競合（優先する側を選択）</div>
     <p class="mini" style="margin:0 0 8px;color:#555;line-height:1.45;">自機と他キャラ、または他キャラ同士で同じ特殊スキルが有効なときだけ表示されます。スキルごとに優先を変えられます。</p>
@@ -21541,14 +21980,29 @@ function rebuildAllyCharList(form, excludeCharId){
     <div class="damage-skill-body"><div style="margin:4px 0 2px 4px;">${detailBody}</div></div>
    </details>`;
   }).filter(Boolean).join("");
-  if(!skills) return "";
+  // スキルが無くても特殊スキル持ちなら表示（ステ変更のため）
   const matched = (entry.matchedSkills||[]).map(esc).join("・");
+  const st = (entry.pack && entry.pack.stats) || {};
+  const pref = "allyStat_" + String(entry.id) + "_" + String(entry.side || "before") + "_";
+  const statKeys = ["yangAtk","yinAtk","yangDef","yinDef","speed","hp"];
+  const statLabels = {yangAtk:"陽攻",yinAtk:"陰攻",yangDef:"陽防",yinDef:"陰防",speed:"速力",hp:"体力"};
+  const statsHtml = `<div class="ally-stat-inline" style="margin:8px 0 6px;padding:8px;border:2px solid rgba(0,86,179,.4);border-radius:8px;background:rgba(240,248,255,.98);">
+   <div class="mini" style="font-weight:800;color:#004085;margin-bottom:4px;">このキャラのステ（蓄積・逆相の参照／ここを書き換え）</div>
+   <div class="damage-grid">${statKeys.map(k=>{
+    const existingEl = form.querySelector('[name="'+pref+k+'"]');
+    const existing = existingEl ? existingEl.value : "";
+    const v = (existing !== "" && existing != null) ? existing : (st[k] != null && st[k] !== "" ? st[k] : "");
+    return '<label>'+statLabels[k]+'<input class="input" type="number" name="'+pref+k+'" value="'+esc(v)+'" data-ally-stat="1"></label>';
+   }).join("")}</div>
+  </div>`;
   return `<div class="damage-ally-char" data-ally-entry="${esc(key)}" style="border:1px solid rgba(160,130,70,.25);border-radius:8px;padding:6px 8px;margin:4px 0;background:rgba(255,255,255,.6);">
    <label class="damage-check" style="font-weight:700;"><input type="checkbox" data-ally-char="${esc(key)}" ${charChecked}>${esc(entry.character||"（無名）")}${entry.side==="after"?"（転生後）":""}${entry.symbol?" / "+esc(entry.symbol):""}</label>
    <div class="mini" style="margin:2px 0 4px 18px;color:#666;">特殊スキル：${matched||"—"}</div>
-   ${skills}
+   ${statsHtml}
+   ${skills || '<div class="mini" style="color:#888;margin-left:8px;">スキルデータなし（特殊スキルのみ）</div>'}
   </div>`;
- }).filter(Boolean).join("") || '<span class="mini" style="color:#666;">スキル入力のある該当キャラがいません</span>';
+ }).filter(Boolean).join("") || '<span class="mini" style="color:#666;">該当キャラがいません</span>';
+ try{ if(typeof rebuildAllyStatsPanel==="function") rebuildAllyStatsPanel(form, excludeCharId); }catch(e){}
 }
 
 /** 注目補正（Wiki小ネタ準拠） */
@@ -21706,28 +22160,42 @@ function rebuildAllyStatsPanel(form, selfCharId){
  if(!form) return;
  const panel = form.querySelector("[data-ally-stats-panel]");
  if(!panel) return;
- const items = (typeof collectAllySkillSlotsFromForm==="function") ? collectAllySkillSlotsFromForm(form) : [];
- // 蓄積・逆相など参照ステを使う特殊スキルを持つ他キャラ
  const seen = new Map();
- items.forEach(it=>{
-  if(!it||!it.pack) return;
-  const ss = it.pack.specialSkills||{};
-  const hasAcc = (ss["蓄積"] && ss["蓄積"].enabled) || (ss["逆相"] && ss["逆相"].enabled);
-  if(!hasAcc) return;
-  const key = String(it.charId)+"|"+String(it.side||"");
+ const addFromPack = (pack, charId, side, character)=>{
+  if(!pack) return;
+  const key = String(charId)+"|"+String(side||"before");
   if(seen.has(key)) return;
-  seen.set(key, it);
+  seen.set(key, { pack, charId:String(charId), side: side||"before", character: character||"" });
+ };
+ try{
+  ((typeof collectAllySkillSlotsFromForm==="function") ? collectAllySkillSlotsFromForm(form) : []).forEach(it=>{
+   if(!it||!it.pack) return;
+   addFromPack(it.pack, it.charId, it.side, it.character);
+  });
+ }catch(e){}
+ form.querySelectorAll("[data-ally-char]:checked").forEach(el=>{
+  const key = el.dataset.allyChar || "";
+  const parts = key.split("|");
+  if(parts.length < 2) return;
+  const charId = parts[0];
+  const side = parts[1] || "before";
+  const c = (data||[]).find(x=>String(x.id)===String(charId));
+  if(!c) return;
+  let pack = null;
+  try{ pack = packFromCharacterSide(c, side); }catch(e){}
+  addFromPack(pack, charId, side, c.character||"");
  });
  if(!seen.size){
-  panel.innerHTML = "";
+  panel.innerHTML = '<p class="mini" style="color:#888;margin:8px 0;">対象キャラにチェックを入れると、ここに「他キャラステータスの変更」欄が出ます（蓄積・逆相の参照用）。</p>';
   return;
  }
- let html = `<div class="mini" style="font-weight:700;margin:8px 0 4px;">他キャラステータス（蓄積・逆相など用）</div>
-  <p class="mini" style="color:#666;">選択した他キャラの参照ステを自由に変更できます。入力値が優先され、空欄はキャラデータ値を使用。</p>`;
- seen.forEach((it,key)=>{
+ let html = `<div style="margin:10px 0;padding:10px;border:2px solid rgba(0,86,179,.35);border-radius:10px;background:rgba(240,248,255,.95);">
+  <div class="mini" style="font-weight:800;margin:0 0 4px;color:#004085;">他キャラステータスの変更（ここ）</div>
+  <p class="mini" style="color:#555;margin:0 0 8px;line-height:1.45;">蓄積・逆相などが参照するステです。数値を書き換えてからダメージ計算してください。</p>`;
+ seen.forEach((it)=>{
   const st = (it.pack.stats||{});
   const pref = "allyStat_"+String(it.charId)+"_"+String(it.side||"before")+"_";
-  html += `<div class="char-extra-entry" style="margin:6px 0;padding:8px;border:1px solid rgba(120,140,180,.3);border-radius:8px;">
+  html += `<div class="char-extra-entry" style="margin:6px 0;padding:8px;border:1px solid rgba(120,140,180,.3);border-radius:8px;background:#fff;">
    <div class="mini" style="font-weight:700;">${esc(it.character||it.charId)}（${it.side==="after"?"転生後":"転生前"}）</div>
    <div class="damage-grid">
     ${["yangAtk","yinAtk","yangDef","yinDef","speed","hp"].map(k=>{
@@ -21739,8 +22207,10 @@ function rebuildAllyStatsPanel(form, selfCharId){
    </div>
   </div>`;
  });
+ html += `</div>`;
  panel.innerHTML = html;
 }
+
 
 function collectAllySkillSlotsFromForm(form){
  if(!form) return [];
@@ -21826,6 +22296,10 @@ function openDamageCalculator(charId, attackKey, side){
   <label class="damage-check" style="display:flex;align-items:center;gap:6px;margin:6px 0;"><input type="checkbox" data-index-killer>特攻有（特攻弾は確定CRIで火力指数を計算）</label>
   <p class="mini" style="color:#666;">※無属性バレットは弱点・耐性の対象外のため、有利／不利を選んでも等倍のままです。</p>
   <output class="stats-panel damage-index-total" aria-live="polite"></output>
+  <div style="margin:8px 0 12px;padding:10px 12px;border:2px solid rgba(156,43,43,.35);border-radius:10px;background:rgba(255,248,245,.95);">
+   <div style="font-weight:800;color:#9c2b2b;margin:0 0 6px;">火力指数の計算式（このキャラ・この攻撃）</div>
+   <div data-index-formula class="mini" style="margin-top:4px;"></div>
+  </div>
   <details data-skill-damage>
   <summary>手動ダメージ計算（スキル・スペカ前効果対応／早期ヒット非対応）</summary>
   <output class="stats-panel damage-total" aria-live="polite"></output>
@@ -21965,8 +22439,19 @@ function openDamageCalculator(charId, attackKey, side){
  const indexOutput = body.querySelector(".damage-index-total");
  const refreshIndex = ()=>{
   const withKiller = !!(indexKiller && indexKiller.checked);
-  const index = getBaselineDamageIndex(attack, indexView, indexAffinity ? indexAffinity.value : "good", withKiller);
+  const aff = indexAffinity ? indexAffinity.value : "good";
+  const index = getBaselineDamageIndex(attack, indexView, aff, withKiller);
   indexOutput.textContent = "火力指数：" + (index === null ? "データ不足" : damageDisplay(index));
+  const formulaBox = body.querySelector("[data-index-formula]");
+  if(formulaBox){
+   try{
+    formulaBox.innerHTML = (index === null || typeof formatDamageIndexFormulaHtml !== "function")
+     ? '<span class="muted">計算式を表示できるデータがありません。</span>'
+     : formatDamageIndexFormulaHtml(attack, indexView, aff, withKiller);
+   }catch(e){
+    formulaBox.textContent = "計算式の表示に失敗しました。";
+   }
+  }
  };
  if(indexAffinity){
   indexAffinity.value = "good";
@@ -22399,7 +22884,7 @@ function openDamageCalculator(charId, attackKey, side){
    const v = t.getAttribute("data-attr-aff-preset");
    form.querySelectorAll("select[name^=attrAff_]").forEach(el=>{ el.value = v; });
   }
-  if(t && (t.matches && (t.matches("[data-ally-skill]") || t.matches("[data-ally-ss]")))){
+  if(t && (t.matches && (t.matches("[data-ally-skill]") || t.matches("[data-ally-ss]") || t.matches("[data-ally-char]") || t.hasAttribute("data-ally-stat")))){
    try{ rebuildAllyStatsPanel(form, c && c.id); }catch(e){}
   }
   if(t && t.name){
@@ -22422,16 +22907,6 @@ function openDamageCalculator(charId, attackKey, side){
 }
 
 document.addEventListener("click",ev=>{
- const formulaBtn = ev.target.closest?.("[data-damage-formula]");
- if(formulaBtn){
-  const id = formulaBtn.getAttribute("data-damage-formula");
-  const box = id && document.getElementById(id);
-  if(box){
-   box.classList.toggle("hidden");
-   ev.preventDefault();
-   return;
-  }
- }
  const button = ev.target.closest?.("[data-damage-char]");
  if(button) openDamageCalculator(button.dataset.damageChar,button.dataset.damageAttack,button.dataset.damageSide);
 });
@@ -25270,11 +25745,15 @@ function ensureCharExtra(pack){
  pack.bgm.circle = String(pack.bgm.circle || "");
  pack.bgm.arranger = String(pack.bgm.arranger || "");
  pack.bgm.lyricist = String(pack.bgm.lyricist || "");
- const legacyVocal = Array.isArray(pack.bgm.vocal) ? "" : String(pack.bgm.vocal || "");
- let vocals = Array.isArray(pack.bgm.vocals) ? pack.bgm.vocals.map(v=>String(v == null ? "" : v)) : [];
- if(!vocals.length && legacyVocal) vocals = [legacyVocal];
- pack.bgm.vocals = vocals;
- pack.bgm.vocal = vocals.find(v=>v.trim()) || "";
+ if(typeof normalizeBgmVocalField === "function") normalizeBgmVocalField(pack);
+ else {
+  const legacyVocal = Array.isArray(pack.bgm.vocal) ? "" : String(pack.bgm.vocal || "");
+  let vocals = Array.isArray(pack.bgm.vocals) ? pack.bgm.vocals.map(v=>String(v == null ? "" : v)) : [];
+  if(!vocals.length && legacyVocal) vocals = [legacyVocal];
+  const joined = vocals.map(v=>String(v||"").trim()).filter(Boolean).join("・");
+  pack.bgm.vocals = joined ? [joined] : [];
+  pack.bgm.vocal = joined;
+ }
  const legacyOriginal = Array.isArray(pack.bgm.original) ? "" : String(pack.bgm.original || "");
  let originals = Array.isArray(pack.bgm.originals) ? pack.bgm.originals.map(v=>String(v == null ? "" : v)) : [];
  if(!originals.length) originals = [legacyOriginal];
@@ -25329,32 +25808,46 @@ function renderBgmOriginalsEditor(pack){
   };
  });
 }
+function normalizeBgmVocalField(pack){
+ if(!pack || !pack.bgm) return;
+ const parts = [];
+ if(Array.isArray(pack.bgm.vocals)){
+  pack.bgm.vocals.forEach(v=>{
+   String(v == null ? "" : v).split(/[・･]/).forEach(p=>{
+    const t = String(p||"").trim();
+    if(t && !parts.includes(t)) parts.push(t);
+   });
+  });
+ }
+ const legacy = Array.isArray(pack.bgm.vocal) ? "" : String(pack.bgm.vocal || "").trim();
+ if(legacy){
+  legacy.split(/[・･]/).forEach(p=>{
+   const t = String(p||"").trim();
+   if(t && !parts.includes(t)) parts.push(t);
+  });
+ }
+ const joined = parts.join("・");
+ pack.bgm.vocal = joined;
+ pack.bgm.vocals = joined ? [joined] : [];
+}
 function renderBgmVocalEditor(pack){
  const box = document.getElementById("bgmVocalsEditor");
  if(!box || !pack) return;
  ensureCharExtra(pack);
- const vocals = pack.bgm.vocals.length ? pack.bgm.vocals : [""];
- box.innerHTML = vocals.map((name, i)=>`
-  <div class="row" style="gap:6px;margin-bottom:6px;align-items:center;">
-   <input class="input" style="flex:1" data-bgm-vocal="${i}" placeholder="ボーカル ${i+1}" value="${esc(name)}">
-   <button type="button" class="btn-del" data-bgm-vocal-del="${i}">削除</button>
-  </div>`).join("");
- box.querySelectorAll("[data-bgm-vocal]").forEach(inp=>{
+ normalizeBgmVocalField(pack);
+ const val = pack.bgm.vocal || "";
+ box.innerHTML = `<input class="input" id="aBgmVocal" style="width:100%;" placeholder="ボーカル（複数は・で区切る）" value="${esc(val)}">`;
+ const inp = box.querySelector("#aBgmVocal");
+ if(inp){
   inp.oninput = ()=>{
-   const i = Number(inp.getAttribute("data-bgm-vocal"));
-   pack.bgm.vocals[i] = inp.value;
-   pack.bgm.vocal = pack.bgm.vocals.find(v=>String(v||"").trim()) || "";
+   const raw = String(inp.value || "").trim();
+   pack.bgm.vocal = raw;
+   pack.bgm.vocals = raw ? [raw] : [];
   };
- });
- box.querySelectorAll("[data-bgm-vocal-del]").forEach(btn=>{
-  btn.onclick = ()=>{
-   const i = Number(btn.getAttribute("data-bgm-vocal-del"));
-   pack.bgm.vocals.splice(i, 1);
-   pack.bgm.vocal = pack.bgm.vocals.find(v=>String(v||"").trim()) || "";
-   renderBgmVocalEditor(pack);
-  };
- });
+ }
 }
+
+
 function renderBgmLinksEditor(links, pack){
  const box = document.getElementById("bgmLinksEditor");
  if(!box) return;
@@ -26086,17 +26579,6 @@ function bindBgmSkillsTraitsForm(){
     ensureCharExtra(pack);
     pack.bgm.originals.push("");
     renderBgmOriginalsEditor(pack);
-   };
-  }
-  const addVocal = document.getElementById("addBgmVocalBtn");
-  if(addVocal && !addVocal.dataset.bound){
-   addVocal.dataset.bound = "1";
-   addVocal.onclick = ()=>{
-    const pack = activeCharExtraPack || beforePack;
-    if(!pack) return;
-    ensureCharExtra(pack);
-    pack.bgm.vocals.push("");
-    renderBgmVocalEditor(pack);
    };
   }
   ["aBgmTitle","aBgmCircle","aBgmArranger","aBgmLyricist"].forEach(id=>{
