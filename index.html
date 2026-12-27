@@ -9435,28 +9435,53 @@ function buildFilters(){
 /** 特殊スキルからダメージ軽減一覧を取得 */
 function getDamageDownList(ss){
  const d = ss && getDamageDownSkill(ss);
- if(!d || !d.enabled) return [];
- if(Array.isArray(d.list)) return d.list.filter(x => x && (x.kind || x.target || x.ratio));
+ if(!d) return [];
+ // enabled が落ちていても list に内容があれば表示する
+ const list = Array.isArray(d.list) ? d.list : [];
+ const filtered = list.filter(x => {
+  if(!x || typeof x !== "object") return false;
+  const ratio = x.ratio != null && x.ratio !== "" ? x.ratio : (x.percent != null && x.percent !== "" ? x.percent : x.value);
+  return !!(x.kind || x.target || x.race || x.bulletType || x.attr || (ratio != null && ratio !== "") || x.source || x.side);
+ });
+ if(filtered.length) return filtered;
+ if(d.enabled && (d.kind || d.target || d.ratio != null && d.ratio !== "")){
+  return [{ kind:d.kind||"", target:d.target||d.race||"", side:d.side||"自身", ratio:d.ratio, source:d.source||"スキル", turns:d.turns }];
+ }
  return [];
 }
 
 /** 検索結果・詳細用のダメージ軽減表示HTML */
 function formatDamageDownLine(item, options = {}){
  if(!item) return "";
- const side = item.side === "自身" ? "自身" : "味方全体";
- const n = (item.ratio !== undefined && item.ratio !== null && item.ratio !== "") ? String(item.ratio) : "n";
+ const sideRaw = String(item.side || item.to || "").trim();
+ const side = sideRaw === "自身" ? "自身" : (sideRaw === "味方全体" || sideRaw === "全体" || !sideRaw ? "味方全体" : sideRaw);
+ const nRaw = item.ratio != null && item.ratio !== "" ? item.ratio
+  : (item.percent != null && item.percent !== "" ? item.percent
+  : (item.value != null && item.value !== "" ? item.value : ""));
+ const n = nRaw !== "" ? String(nRaw) : "n";
+ const kind = String(item.kind || item.type || "").trim();
+ let target = String(item.target || item.race || item.bulletType || item.attr || "").trim();
  let what = "";
- if(item.kind === "種族特防") what = item.target || "各種族";
- else if(item.kind === "属性特防") what = (item.target ? item.target + "属性" : "各属性");
- else if(item.kind === "弾特防") what = item.target || "各弾";
- else what = item.target || "各対象";
- const srcList = (typeof RANK2_SOURCES !== "undefined") ? RANK2_SOURCES : ["スキル","スペルカード1","スペルカード2","LASTWORD"];
- let src = String(item.source || "").trim();
+ if(kind === "種族特防" || kind === "種族") what = target || "各種族";
+ else if(kind === "属性特防" || kind === "属性") what = target ? (/属性$/.test(target) ? target : target + "属性") : "各属性";
+ else if(kind === "弾特防" || kind === "弾種") what = target || "各弾種";
+ else if(kind === "全体" || kind === "全体特防") what = "全体";
+ else if(kind === "陽気" || kind === "陰気") what = kind;
+ else if(target) what = target;
+ else if(kind) what = kind;
+ else what = "各対象";
+ const srcList = (typeof RANK2_SOURCES !== "undefined") ? RANK2_SOURCES : ["スキル","スペルカード1","スペルカード2","LASTWORD","スキル1","スキル2","スキル3","スキル4"];
+ let src = String(item.source || item.from || "").trim();
  if(src === "ラストワード" || src === "ラスワ") src = "LASTWORD";
  if(src === "スペカ1") src = "スペルカード1";
  if(src === "スペカ2") src = "スペルカード2";
- if(!srcList.includes(src)) src = "スキル";
- return (options.hideActivationSource ? "" : src + "：") + side + "の" + what + "から受けるダメージを" + n + "%ダウン" + specialTurnsSuffix(item);
+ if(src && !srcList.includes(src) && !/^スキル[1-4]?$/.test(src)){
+  // 未知の発動箇所はそのまま使う（空にしない）
+ }else if(!src){
+  src = "スキル";
+ }
+ const turns = (typeof specialTurnsSuffix === "function") ? specialTurnsSuffix(item) : "";
+ return (options.hideActivationSource ? "" : src + "：") + side + "が" + what + "から受けるダメージを" + n + "%ダウン" + turns;
 }
 function formatDamageDownHtml(ss, matched, options = {}){
  const list = getDamageDownList(ss);
@@ -9467,10 +9492,11 @@ function formatDamageDownHtml(ss, matched, options = {}){
   return specialSkillDetailLineHtml(name, line, !!matched, options);
  };
  const ddObj = getDamageDownSkill(ss);
- if(!ddObj?.enabled) return "";
+ if(!ddObj) return "";
  const xcList = ddObj.xcEnabled && Array.isArray(ddObj.xc?.list)
-  ? ddObj.xc.list.filter(item=>item && (item.kind || item.target || item.ratio || specialTurnsSuffix(item))) : [];
- if(!list.length && !xcList.length) return specialSkillDetailLineHtml(name, "", !!matched, options);
+  ? ddObj.xc.list.filter(item=>item && (item.kind || item.target || item.ratio != null || item.percent != null || (typeof specialTurnsSuffix==="function" && specialTurnsSuffix(item)))) : [];
+ if(!ddObj.enabled && !list.length && !xcList.length) return "";
+ if(!list.length && !xcList.length) return specialSkillDetailLineHtml(name, "ダメージ軽減", !!matched, options);
  const parts = [];
  list.forEach(item=>{
   let line = formatDamageDownLine(item, options);
@@ -9569,6 +9595,17 @@ function formatBanReleaseEffect(effect, source = "", options = {}){
 }
 function formatSpecialSkillDetailText(name, d, options = {}){
  if(!d?.enabled) return "";
+ if(name === "ダメージ軽減" || (typeof DD_SKILL === "string" && name === DD_SKILL) || (typeof DD_SKILL_LEGACY === "string" && name === DD_SKILL_LEGACY)){
+  const list = Array.isArray(d.list) ? d.list.filter(x => x && (x.kind || x.target || x.ratio)) : [];
+  const lines = list.map(item => {
+   try{
+    return (typeof formatDamageDownLine === "function") ? formatDamageDownLine(item, options) : "";
+   }catch(e){ return ""; }
+  }).filter(Boolean);
+  if(lines.length) return lines.join("\n");
+  // list が空でも有効なら最低限の文言
+  return "ダメージ軽減";
+ }
  if(name === "禁止解除") return formatSpecialSkillBaseText(name, d, options);
  if(["持続","スペルゲージ遅延","永続バフ","永続デバフ"].includes(name) || isRank2SkillName(name)){
   return formatSpecialSkillBaseText(name, d, options);
@@ -10052,6 +10089,38 @@ function normalizeSpecialSkillsObject(ss){
  ["ファスト","チャージ"].forEach(k=>{
   if(out[k]) normalizeFastChargeData(out[k]);
  });
+ // ダメージ軽減：キー統合・list 昇格・enabled 補正
+ {
+  const leg = out["ダメージダウン"];
+  const cur = out["ダメージ軽減"] || leg;
+  if(leg && !out["ダメージ軽減"]) out["ダメージ軽減"] = leg;
+  if(cur){
+   if(!Array.isArray(cur.list)) cur.list = [];
+   if(!cur.list.length && (cur.kind || cur.target || cur.ratio != null && cur.ratio !== "")){
+    cur.list = [{
+     source: cur.source || "スキル",
+     side: cur.side || "自身",
+     kind: cur.kind || "",
+     target: cur.target || cur.race || "",
+     ratio: cur.ratio,
+     turns: cur.turns
+    }];
+   }
+   cur.list = cur.list.map(it=>{
+    if(!it || typeof it !== "object") return null;
+    return {
+     source: it.source || it.from || "スキル",
+     side: it.side || it.to || "味方全体",
+     kind: it.kind || it.type || "",
+     target: it.target || it.race || it.bulletType || it.attr || "",
+     ratio: (it.ratio != null && it.ratio !== "") ? it.ratio : (it.percent != null ? it.percent : it.value),
+     turns: it.turns
+    };
+   }).filter(Boolean);
+   if(!cur.enabled && cur.list.length) cur.enabled = true;
+   out["ダメージ軽減"] = cur;
+  }
+ }
  ["RANKⅡバフ","RANKⅡデバフ","永続バフ","永続デバフ"].forEach(k=>{
   const d = out[k];
   if(!d) return;
@@ -10351,7 +10420,57 @@ function formatSpecialSkillsGroupedByLocation(ss, options){
     /* keep */
    }else if(name === "禁止解除" && typeof hasDisplayableBanRelease === "function" && hasDisplayableBanRelease(d)){
     /* keep */
+   }else if((name === "ダメージ軽減" || name === "ダメージダウン") && Array.isArray(d?.list) && d.list.some(Boolean)){
+    /* keep */
    }else return;
+  }
+  // ダメージ軽減：list 行ごとに発動箇所＋効果文
+  if(name === "ダメージ軽減" || (typeof DD_SKILL === "string" && name === DD_SKILL) || (typeof DD_SKILL_LEGACY === "string" && name === DD_SKILL_LEGACY)){
+   const list = (typeof getDamageDownList === "function")
+    ? getDamageDownList({ [name]: d, "ダメージ軽減": d, "ダメージダウン": d })
+    : (Array.isArray(d.list) ? d.list.filter(x => x && (x.kind || x.target || x.ratio != null || x.source || x.side)) : []);
+   if(list.length){
+    list.forEach(item=>{
+     let detail = "";
+     try{
+      detail = (typeof formatDamageDownLine === "function")
+       ? formatDamageDownLine(item, Object.assign({}, options, { hideActivationSource:true }))
+       : "";
+     }catch(e){ detail = ""; }
+     if(!detail){
+      const side = item.side === "自身" ? "自身" : "味方全体";
+      const n = (item.ratio != null && item.ratio !== "") ? item.ratio : "n";
+      const what = item.target || item.kind || "各対象";
+      detail = side + "の" + what + "から受けるダメージを" + n + "%ダウン";
+     }
+     let header = String(item.source || "").trim();
+     if(header === "ラストワード" || header === "ラスワ") header = "LASTWORD";
+     if(header === "スペカ1") header = "スペルカード1";
+     if(header === "スペカ2") header = "スペルカード2";
+     if(!header){
+      const labs = (typeof collectSpecialActivationLabels === "function") ? collectSpecialActivationLabels({ ...d, list:[item], source:item.source }) : [];
+      header = labs[0] || "発動箇所未設定";
+     }
+     pushLines(header, name, detail);
+    });
+    // X-Change 時のみの別リスト
+    if(d.xcEnabled && Array.isArray(d.xc?.list)){
+     d.xc.list.filter(Boolean).forEach(item=>{
+      let detail = "";
+      try{
+       detail = (typeof formatDamageDownLine === "function")
+        ? formatDamageDownLine(item, Object.assign({}, options, { hideActivationSource:true }))
+        : "";
+      }catch(e){}
+      if(detail && typeof withXChangeOnlySuffix === "function") detail = withXChangeOnlySuffix(detail, { xChangeOnly:true });
+      if(detail) pushLines(item.source || "発動箇所未設定", name, detail);
+     });
+    }
+    return;
+   }
+   // list なしで enabled のみ
+   pushLines("発動箇所未設定", name, "ダメージ軽減");
+   return;
   }
   // 禁止解除：linked 行ごとに発動箇所へ振り分け
   if(name === "禁止解除"){
