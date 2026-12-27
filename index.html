@@ -257,6 +257,24 @@ header .notice .tagline{display:block;margin-bottom:4px;font-weight:700;color:#f
  color:#f8f0ff;border-color:#5c4a7a;
  box-shadow:0 2px 8px rgba(70,50,110,.25)
 }
+#skillFxTypes .filter.selected,
+#traitFxTypes .filter.selected,
+#traitTriggerTypes .filter.selected,
+#skillFxDetail .filter.selected,
+#traitFxDetail .filter.selected,
+#skillFxStatUp .filter.selected,
+#skillFxStatDown .filter.selected,
+#skillFxAbnormal .filter.selected,
+#traitFxStatUp .filter.selected,
+#traitFxStatDown .filter.selected,
+#traitFxAbnormal .filter.selected,
+#traitFxReduceKind .filter.selected,
+#traitFxReduceBullet .filter.selected{
+ background:linear-gradient(180deg,#6b4f96,#4a356c) !important;
+ color:#f8f0ff !important;
+ border-color:#5c4a7a !important;
+}
+
 
 .range{display:flex;gap:8px}
 .range button{
@@ -8124,6 +8142,7 @@ function bindSuggest(inputId, listId, getItems){
     e.preventDefault();
     input.value = btn.dataset.value;
     hide();
+    try{ if(typeof search === "function") search(true); }catch(err){}
    };
    list.appendChild(btn);
   });
@@ -8170,60 +8189,7 @@ function bindSuggest(inputId, listId, getItems){
  });
 }
 
-function initSearchSuggest(){
- const filterJa = (arr, q)=>{
-  const list = arr || [];
-  if(!q) return list.slice(0, 80);
-  const qn = normalizeSearchText(q);
-  return list.filter(n => normalizeSearchText(n).includes(qn)).slice(0, 80);
- };
- bindSuggest("qChar", "qCharSuggest", (q)=>{
-  const src = collectSuggestSources();
-  const qn = normalizeSearchText(q);
-  return src.nameEntries
-   .filter(ent=>{
-    if(!qn) return true;
-    const name = normalizeSearchText(ent.value);
-    const reading = normalizeSearchText(ent.reading);
-    return name.includes(qn) || reading.includes(qn);
-   })
-   .map(ent=>ent.value);
- });
- bindSuggest("qSpell", "qSpellSuggest", (q)=>{
-  const src = collectSuggestSources();
-  return filterJa(src.spellNames, q);
- });
- bindSuggest("qShot", "qShotSuggest", (q)=>{
-  const src = collectSuggestSources();
-  return filterJa(src.shotNames, q);
- });
- bindSuggest("qBullet", "qBulletSuggest", (q)=>{
-  const src = collectSuggestSources();
-  return filterJa(src.bulletNames, q);
- });
- bindSuggest("qSymbol", "qSymbolSuggest", (q)=>{
-  const src = collectSuggestSources();
-  return filterJa(src.symbols, q);
- });
- // BGM
- bindSuggest("qBgm", "qBgmSuggest", (q)=>{
-  const src = collectSuggestSources();
-  return filterJa(src.bgmTitles, q);
- });
- bindSuggest("qBgmOriginal", "qBgmOriginalSuggest", (q)=>{
-  const src = collectSuggestSources();
-  return filterJa(src.bgmOriginals, q);
- });
- bindSuggest("qBgmCircle", "qBgmCircleSuggest", (q)=>{
-  const src = collectSuggestSources();
-  return filterJa(src.bgmCircles, q);
- });
- bindSuggest("qBgmArtist", "qBgmArtistSuggest", (q)=>{
-  const src = collectSuggestSources();
-  return filterJa(src.bgmArtists, q);
- });
- // 通常スキル
- 
+
 /** 通常スキル検索：効果種類チップと詳細 */
 function skillFxHas(type){
  return Array.isArray(selected.skillFx) && selected.skillFx.includes(type);
@@ -8319,7 +8285,7 @@ function bindTraitFxSearch(){
    if(i>=0) selected.traitTrigger.splice(i,1); else selected.traitTrigger.push(t);
    btn.classList.toggle("selected", selected.traitTrigger.includes(t));
    refreshTraitFxDetailPanels();
-   try{ if(typeof applyFilters==="function") applyFilters(); else if(typeof render==="function") render(); }catch(e){}
+   /* 検索は検索ボタン押下時 */
   });
  }
  const types = document.getElementById("traitFxTypes");
@@ -8334,7 +8300,7 @@ function bindTraitFxSearch(){
    if(i>=0) selected.traitFx.splice(i,1); else selected.traitFx.push(t);
    btn.classList.toggle("selected", selected.traitFx.includes(t));
    refreshTraitFxDetailPanels();
-   try{ if(typeof applyFilters==="function") applyFilters(); else if(typeof render==="function") render(); }catch(e){}
+   /* 検索は検索ボタン押下時 */
   });
  }
  document.addEventListener("click", ev=>{
@@ -8346,7 +8312,7 @@ function bindTraitFxSearch(){
    const i = selected[key].indexOf(val);
    if(i>=0) selected[key].splice(i,1); else selected[key].push(val);
    st.classList.toggle("selected", selected[key].includes(val));
-   try{ if(typeof applyFilters==="function") applyFilters(); else if(typeof render==="function") render(); }catch(e){}
+   /* 検索は検索ボタン押下時 */
    return;
   }
   const ab = ev.target.closest("[data-trait-fx-ab]");
@@ -8356,7 +8322,7 @@ function bindTraitFxSearch(){
    const i = selected.traitFxAbnormal.indexOf(val);
    if(i>=0) selected.traitFxAbnormal.splice(i,1); else selected.traitFxAbnormal.push(val);
    ab.classList.toggle("selected", selected.traitFxAbnormal.includes(val));
-   try{ if(typeof applyFilters==="function") applyFilters(); else if(typeof render==="function") render(); }catch(e){}
+   /* 検索は検索ボタン押下時 */
    return;
   }
   const rk = ev.target.closest("[data-trait-reduce-kind]");
@@ -8366,7 +8332,7 @@ function bindTraitFxSearch(){
    const i = selected.traitFxReduceKind.indexOf(val);
    if(i>=0) selected.traitFxReduceKind.splice(i,1); else selected.traitFxReduceKind.push(val);
    rk.classList.toggle("selected", selected.traitFxReduceKind.includes(val));
-   try{ if(typeof applyFilters==="function") applyFilters(); else if(typeof render==="function") render(); }catch(e){}
+   /* 検索は検索ボタン押下時 */
    return;
   }
   const rb = ev.target.closest("[data-trait-reduce-bullet]");
@@ -8377,14 +8343,14 @@ function bindTraitFxSearch(){
    const i = selected.traitFxReduceBullet.indexOf(val);
    if(i>=0) selected.traitFxReduceBullet.splice(i,1); else selected.traitFxReduceBullet.push(val);
    rb.classList.toggle("selected", selected.traitFxReduceBullet.includes(val));
-   try{ if(typeof applyFilters==="function") applyFilters(); else if(typeof render==="function") render(); }catch(e){}
+   /* 検索は検索ボタン押下時 */
   }
  });
  ["qTraitHpAtMost","qTraitReduceRace"].forEach(id=>{
   const el = document.getElementById(id);
   if(el && !el.dataset.bound){
    el.dataset.bound = "1";
-   el.addEventListener("input", ()=>{ try{ if(typeof applyFilters==="function") applyFilters(); else if(typeof render==="function") render(); }catch(e){} });
+   el.addEventListener("input", ()=>{ /* 検索は検索ボタン押下時 */ });
   }
  });
  if(!Array.isArray(selected.traitFxReduceBullet)) selected.traitFxReduceBullet = [];
@@ -8472,7 +8438,7 @@ function bindSkillFxSearch(){
    else selected.skillFx.push(t);
    btn.classList.toggle("selected", selected.skillFx.includes(t));
    refreshSkillFxDetailPanels();
-   try{ if(typeof applyFilters === "function") applyFilters(); else if(typeof render === "function") render(); }catch(e){}
+   /* 検索は検索ボタン押下時 */
   });
  }
  document.addEventListener("click", ev=>{
@@ -8485,7 +8451,7 @@ function bindSkillFxSearch(){
    if(i >= 0) selected[key].splice(i, 1);
    else selected[key].push(val);
    st.classList.toggle("selected", selected[key].includes(val));
-   try{ if(typeof applyFilters === "function") applyFilters(); else if(typeof render === "function") render(); }catch(e){}
+   /* 検索は検索ボタン押下時 */
    return;
   }
   const ab = ev.target.closest("[data-skill-fx-ab]");
@@ -8496,7 +8462,7 @@ function bindSkillFxSearch(){
    if(i >= 0) selected.skillFxAbnormal.splice(i, 1);
    else selected.skillFxAbnormal.push(val);
    ab.classList.toggle("selected", selected.skillFxAbnormal.includes(val));
-   try{ if(typeof applyFilters === "function") applyFilters(); else if(typeof render === "function") render(); }catch(e){}
+   /* 検索は検索ボタン押下時 */
   }
  });
  const abIn = document.getElementById("qSkillAbnormal");
@@ -8509,7 +8475,7 @@ function bindSkillFxSearch(){
     if(!selected.skillFxAbnormal.includes(v)) selected.skillFxAbnormal.push(v);
     abIn.value = "";
     renderSkillFxStatChips();
-    try{ if(typeof applyFilters === "function") applyFilters(); else if(typeof render === "function") render(); }catch(e){}
+    /* 検索は検索ボタン押下時 */
    }
   });
  }
@@ -8517,7 +8483,7 @@ function bindSkillFxSearch(){
  if(cd && !cd.dataset.bound){
   cd.dataset.bound = "1";
   cd.addEventListener("input", ()=>{
-   try{ if(typeof applyFilters === "function") applyFilters(); else if(typeof render === "function") render(); }catch(e){}
+   /* 検索は検索ボタン押下時 */
   });
  }
  renderSkillFxStatChips();
@@ -8578,7 +8544,61 @@ function skillMatchesSearchFilters(sk){
  });
 }
 
-bindSuggest("qSkill", "qSkillSuggest", (q)=>{
+function initSearchSuggest(){
+ const filterJa = (arr, q)=>{
+  const list = arr || [];
+  if(!q) return list.slice(0, 80);
+  const qn = normalizeSearchText(q);
+  return list.filter(n => normalizeSearchText(n).includes(qn)).slice(0, 80);
+ };
+ bindSuggest("qChar", "qCharSuggest", (q)=>{
+  const src = collectSuggestSources();
+  const qn = normalizeSearchText(q);
+  return src.nameEntries
+   .filter(ent=>{
+    if(!qn) return true;
+    const name = normalizeSearchText(ent.value);
+    const reading = normalizeSearchText(ent.reading);
+    return name.includes(qn) || reading.includes(qn);
+   })
+   .map(ent=>ent.value);
+ });
+ bindSuggest("qSpell", "qSpellSuggest", (q)=>{
+  const src = collectSuggestSources();
+  return filterJa(src.spellNames, q);
+ });
+ bindSuggest("qShot", "qShotSuggest", (q)=>{
+  const src = collectSuggestSources();
+  return filterJa(src.shotNames, q);
+ });
+ bindSuggest("qBullet", "qBulletSuggest", (q)=>{
+  const src = collectSuggestSources();
+  return filterJa(src.bulletNames, q);
+ });
+ bindSuggest("qSymbol", "qSymbolSuggest", (q)=>{
+  const src = collectSuggestSources();
+  return filterJa(src.symbols, q);
+ });
+ // BGM
+ bindSuggest("qBgm", "qBgmSuggest", (q)=>{
+  const src = collectSuggestSources();
+  return filterJa(src.bgmTitles, q);
+ });
+ bindSuggest("qBgmOriginal", "qBgmOriginalSuggest", (q)=>{
+  const src = collectSuggestSources();
+  return filterJa(src.bgmOriginals, q);
+ });
+ bindSuggest("qBgmCircle", "qBgmCircleSuggest", (q)=>{
+  const src = collectSuggestSources();
+  return filterJa(src.bgmCircles, q);
+ });
+ bindSuggest("qBgmArtist", "qBgmArtistSuggest", (q)=>{
+  const src = collectSuggestSources();
+  return filterJa(src.bgmArtists, q);
+ });
+
+ // 通常スキル
+ bindSuggest("qSkill", "qSkillSuggest", (q)=>{
   const src = collectSuggestSources();
   return filterJa(src.skillNames, q);
  });
@@ -8587,6 +8607,8 @@ bindSuggest("qSkill", "qSkillSuggest", (q)=>{
   const src = collectSuggestSources();
   return filterJa(src.traitNames, q);
  });
+ try{ bindSkillFxSearch(); }catch(e){ console.warn(e); }
+ try{ bindTraitFxSearch(); }catch(e){ console.warn(e); }
 }
 
 function toggle(arr,x,b){
@@ -9481,7 +9503,7 @@ function formatDamageDownLine(item, options = {}){
   src = "スキル";
  }
  const turns = (typeof specialTurnsSuffix === "function") ? specialTurnsSuffix(item) : "";
- return (options.hideActivationSource ? "" : src + "：") + side + "が" + what + "から受けるダメージを" + n + "%ダウン" + turns;
+ return (options.hideActivationSource ? "" : src + "：") + side + "の" + what + "から受けるダメージを" + n + "%ダウン" + turns;
 }
 function formatDamageDownHtml(ss, matched, options = {}){
  const list = getDamageDownList(ss);
