@@ -430,6 +430,16 @@ body.theme-dark #damageCalculator a{color:#a8ceff}
  background:linear-gradient(180deg,#ffe9a8,#ffd666);
  color:#3a2e10!important;border-radius:4px;
 }
+#detailModal .trait-effect-text.skill-effect-match,
+#detailModal .skill-effect-text.skill-effect-match{
+ background:linear-gradient(180deg,#ffe9a8,#ffd666);
+ color:#3a2e10!important;border-radius:4px;
+}
+.result .skill-effect-match, .bento-tile .skill-effect-match{
+ background:linear-gradient(180deg,#ffe9a8,#ffd666);
+ color:#3a2e10!important;border-radius:4px;
+}
+
 #detailModal :is(.skill-slot-special,.spell-effect-lines) .skill-effect-match [class*="eff-"]{color:inherit!important}
 body.theme-dark #detailModal :is(.skill-slot-special,.spell-effect-lines) .skill-effect-match{
  background:linear-gradient(180deg,#5a4a18,#3d3410);color:#ffe9a8!important
@@ -4690,6 +4700,13 @@ const SPECIAL_SKILLS=[
 /** 検索用（編集リストに出さない追加項目）※持続の禁止解除は「禁止解除」詳細から選択 */
 const SEARCH_SPECIAL_EXTRA = [];
 const SEARCH_SPECIAL_SKILLS = SPECIAL_SKILLS.slice();
+/** ダメ計「他キャラのスキル」用：火力に関わる特殊スキルのみ（再使用短縮などは除外） */
+const ALLY_DAMAGE_SPECIAL_SKILLS = [
+ "RANKⅡバフ","RANKⅡデバフ","畜力","蓄積","共鳴","響奏",
+ "有利属性ダメージアップ","不利属性ダメージアップ","属性強化","弾強化","弱点付与",
+ "団結","バディコネクト","ゾーン","逆相","永続バフ","永続デバフ","全体耐性ダウン",
+ "X-Change","大結界","秘密封印"
+];
 function hasDurationBanRelease(ss){
   const d = ss && ss["持続"];
   if(!d || !d.enabled) return false;
@@ -6213,7 +6230,12 @@ function renderAuthBar(msg, msgType){
   }
  }
  document.querySelectorAll(".damage-compact-list").forEach(el=>el.classList.toggle("hidden", !isDamageSortActive()));
- document.querySelectorAll("[data-damage-char], .damage-index-note").forEach(el=>el.classList.toggle("hidden", !showDamage));
+ // 火力ボタンは数値完了キャラ分は一般にも表示（ボタン自体が canUseDamageFeatures で出る）
+ document.querySelectorAll(".damage-index-note").forEach(el=>el.classList.toggle("hidden", !showDamage));
+ document.querySelectorAll("[data-damage-char]").forEach(el=>{
+  // 管理者用の一括制御はしない（個別に描画済み）
+  el.classList.remove("hidden");
+ });
  if(!showDamage){
   const calculator = document.getElementById("damageCalculator");
   if(calculator.open) calculator.close();
@@ -7241,7 +7263,7 @@ function renderOwnedManager(){
   return `<div class="owned-row ${on?"on":""}" data-owned-id="${esc(String(c.id))}">
    <div class="owned-check">${on?"✓":""}</div>
    <div class="owned-meta">
-    <div class="owned-name">${esc(c.character||"")}</div>
+    <div class="owned-name">${esc(c.character||"")}${typeof isCharPowerDataComplete==="function"&&isCharPowerDataComplete(c)?` <span class="tag tag-kind" title="スペカの威力・命中・CRI入力済み。一般も火力指数・ダメ計を利用可">数値済</span>`:""}</div>
     <div class="owned-symbol">汎異：${esc(sym)}</div>
     ${sub?`<div class="owned-sub">${esc(sub)}</div>`:""}
    </div>
@@ -8223,7 +8245,7 @@ function renderSkillFxStatChips(){
   if(!el) return;
   const cur = selected[key] || [];
   el.innerHTML = stats.map(s=>{
-   const on = cur.includes(s) ? " on" : "";
+   const on = cur.includes(s) ? " selected" : "";
    return `<button type="button" class="filter${on}" data-skill-fx-stat="${key}" data-value="${esc(s)}">${esc(s)}</button>`;
   }).join("");
  };
@@ -8234,7 +8256,7 @@ function renderSkillFxStatChips(){
  if(abEl){
   const cur = selected.skillFxAbnormal || [];
   abEl.innerHTML = abs.map(s=>{
-   const on = cur.includes(s) ? " on" : "";
+   const on = cur.includes(s) ? " selected" : "";
    return `<button type="button" class="filter${on}" data-skill-fx-ab="${esc(s)}">${esc(s)}</button>`;
   }).join("");
  }
@@ -8260,7 +8282,7 @@ function renderTraitFxChips(){
   if(!el) return;
   const cur = selected[key] || [];
   el.innerHTML = stats.map(s=>{
-   const on = cur.includes(s) ? " on" : "";
+   const on = cur.includes(s) ? " selected" : "";
    return `<button type="button" class="filter${on}" data-trait-fx-stat="${key}" data-value="${esc(s)}">${esc(s)}</button>`;
   }).join("");
  };
@@ -8271,7 +8293,7 @@ function renderTraitFxChips(){
  if(abEl){
   const cur = selected.traitFxAbnormal || [];
   abEl.innerHTML = abs.map(s=>{
-   const on = cur.includes(s) ? " on" : "";
+   const on = cur.includes(s) ? " selected" : "";
    return `<button type="button" class="filter${on}" data-trait-fx-ab="${esc(s)}">${esc(s)}</button>`;
   }).join("");
  }
@@ -8295,7 +8317,7 @@ function bindTraitFxSearch(){
    if(!Array.isArray(selected.traitTrigger)) selected.traitTrigger = [];
    const i = selected.traitTrigger.indexOf(t);
    if(i>=0) selected.traitTrigger.splice(i,1); else selected.traitTrigger.push(t);
-   btn.classList.toggle("on", selected.traitTrigger.includes(t));
+   btn.classList.toggle("selected", selected.traitTrigger.includes(t));
    refreshTraitFxDetailPanels();
    try{ if(typeof applyFilters==="function") applyFilters(); else if(typeof render==="function") render(); }catch(e){}
   });
@@ -8310,7 +8332,7 @@ function bindTraitFxSearch(){
    if(!Array.isArray(selected.traitFx)) selected.traitFx = [];
    const i = selected.traitFx.indexOf(t);
    if(i>=0) selected.traitFx.splice(i,1); else selected.traitFx.push(t);
-   btn.classList.toggle("on", selected.traitFx.includes(t));
+   btn.classList.toggle("selected", selected.traitFx.includes(t));
    refreshTraitFxDetailPanels();
    try{ if(typeof applyFilters==="function") applyFilters(); else if(typeof render==="function") render(); }catch(e){}
   });
@@ -8323,7 +8345,7 @@ function bindTraitFxSearch(){
    if(!selected[key]) selected[key] = [];
    const i = selected[key].indexOf(val);
    if(i>=0) selected[key].splice(i,1); else selected[key].push(val);
-   st.classList.toggle("on", selected[key].includes(val));
+   st.classList.toggle("selected", selected[key].includes(val));
    try{ if(typeof applyFilters==="function") applyFilters(); else if(typeof render==="function") render(); }catch(e){}
    return;
   }
@@ -8333,7 +8355,7 @@ function bindTraitFxSearch(){
    if(!Array.isArray(selected.traitFxAbnormal)) selected.traitFxAbnormal = [];
    const i = selected.traitFxAbnormal.indexOf(val);
    if(i>=0) selected.traitFxAbnormal.splice(i,1); else selected.traitFxAbnormal.push(val);
-   ab.classList.toggle("on", selected.traitFxAbnormal.includes(val));
+   ab.classList.toggle("selected", selected.traitFxAbnormal.includes(val));
    try{ if(typeof applyFilters==="function") applyFilters(); else if(typeof render==="function") render(); }catch(e){}
    return;
   }
@@ -8343,7 +8365,7 @@ function bindTraitFxSearch(){
    if(!Array.isArray(selected.traitFxReduceKind)) selected.traitFxReduceKind = [];
    const i = selected.traitFxReduceKind.indexOf(val);
    if(i>=0) selected.traitFxReduceKind.splice(i,1); else selected.traitFxReduceKind.push(val);
-   rk.classList.toggle("on", selected.traitFxReduceKind.includes(val));
+   rk.classList.toggle("selected", selected.traitFxReduceKind.includes(val));
    try{ if(typeof applyFilters==="function") applyFilters(); else if(typeof render==="function") render(); }catch(e){}
    return;
   }
@@ -8354,7 +8376,7 @@ function bindTraitFxSearch(){
    if(!Array.isArray(selected.traitFxReduceBullet)) selected.traitFxReduceBullet = [];
    const i = selected.traitFxReduceBullet.indexOf(val);
    if(i>=0) selected.traitFxReduceBullet.splice(i,1); else selected.traitFxReduceBullet.push(val);
-   rb.classList.toggle("on", selected.traitFxReduceBullet.includes(val));
+   rb.classList.toggle("selected", selected.traitFxReduceBullet.includes(val));
    try{ if(typeof applyFilters==="function") applyFilters(); else if(typeof render==="function") render(); }catch(e){}
   }
  });
@@ -8448,7 +8470,7 @@ function bindSkillFxSearch(){
    const i = selected.skillFx.indexOf(t);
    if(i >= 0) selected.skillFx.splice(i, 1);
    else selected.skillFx.push(t);
-   btn.classList.toggle("on", selected.skillFx.includes(t));
+   btn.classList.toggle("selected", selected.skillFx.includes(t));
    refreshSkillFxDetailPanels();
    try{ if(typeof applyFilters === "function") applyFilters(); else if(typeof render === "function") render(); }catch(e){}
   });
@@ -8462,7 +8484,7 @@ function bindSkillFxSearch(){
    const i = selected[key].indexOf(val);
    if(i >= 0) selected[key].splice(i, 1);
    else selected[key].push(val);
-   st.classList.toggle("on", selected[key].includes(val));
+   st.classList.toggle("selected", selected[key].includes(val));
    try{ if(typeof applyFilters === "function") applyFilters(); else if(typeof render === "function") render(); }catch(e){}
    return;
   }
@@ -8473,7 +8495,7 @@ function bindSkillFxSearch(){
    const i = selected.skillFxAbnormal.indexOf(val);
    if(i >= 0) selected.skillFxAbnormal.splice(i, 1);
    else selected.skillFxAbnormal.push(val);
-   ab.classList.toggle("on", selected.skillFxAbnormal.includes(val));
+   ab.classList.toggle("selected", selected.skillFxAbnormal.includes(val));
    try{ if(typeof applyFilters === "function") applyFilters(); else if(typeof render === "function") render(); }catch(e){}
   }
  });
@@ -18562,6 +18584,64 @@ function isDetailSearchActive(){
 }
 
 /** 特殊スキル系の検索条件があるか */
+
+function isSkillSearchActive(){
+ if((document.getElementById("qSkill")?.value || "").trim()) return true;
+ if((document.getElementById("qSkillCd")?.value || "").trim() !== "") return true;
+ if(Array.isArray(selected.skillFx) && selected.skillFx.length) return true;
+ if(Array.isArray(selected.skillFxStatUp) && selected.skillFxStatUp.length) return true;
+ if(Array.isArray(selected.skillFxStatDown) && selected.skillFxStatDown.length) return true;
+ if(Array.isArray(selected.skillFxAbnormal) && selected.skillFxAbnormal.length) return true;
+ return false;
+}
+function isTraitSearchActive(){
+ if((document.getElementById("qTrait")?.value || "").trim()) return true;
+ if(Array.isArray(selected.traitTrigger) && selected.traitTrigger.length) return true;
+ if(Array.isArray(selected.traitFx) && selected.traitFx.length) return true;
+ if(Array.isArray(selected.traitFxStatUp) && selected.traitFxStatUp.length) return true;
+ if(Array.isArray(selected.traitFxStatDown) && selected.traitFxStatDown.length) return true;
+ if(Array.isArray(selected.traitFxAbnormal) && selected.traitFxAbnormal.length) return true;
+ if(Array.isArray(selected.traitFxReduceKind) && selected.traitFxReduceKind.length) return true;
+ return false;
+}
+const SKILL_FX_LABELS = {
+ rankUp:"つよさ上昇", rankDown:"つよさ低下", abnormal:"結界異常付与", abnormalHeal:"結界異常回復",
+ barrier:"結界増加", spirit:"霊力増加", heal:"体力回復", banRelease:"禁止解除"
+};
+const TRAIT_FX_LABELS = {
+ damageReduce:"ダメージ軽減", rankUp:"つよさ上昇", rankDown:"つよさ低下", abnormal:"結界異常付与",
+ abnormalHeal:"結界異常回復", barrier:"結界増加", spirit:"霊力増加", heal:"体力回復", banRelease:"禁止解除"
+};
+function describeSkillSearchTags(){
+ const tags = [];
+ const q = (document.getElementById("qSkill")?.value || "").trim();
+ if(q) tags.push("スキル名:"+q);
+ const cd = (document.getElementById("qSkillCd")?.value || "").trim();
+ if(cd !== "") tags.push("再使用"+cd+"T");
+ (selected.skillFx||[]).forEach(t=> tags.push(SKILL_FX_LABELS[t]||t));
+ (selected.skillFxStatUp||[]).forEach(s=> tags.push("上昇:"+s));
+ (selected.skillFxStatDown||[]).forEach(s=> tags.push("低下:"+s));
+ (selected.skillFxAbnormal||[]).forEach(s=> tags.push("異常:"+s));
+ return tags;
+}
+function describeTraitSearchTags(){
+ const tags = [];
+ const q = (document.getElementById("qTrait")?.value || "").trim();
+ if(q) tags.push("特性名:"+q);
+ (selected.traitTrigger||[]).forEach(t=> tags.push("条件:"+t));
+ const hp = (document.getElementById("qTraitHpAtMost")?.value || "").trim();
+ if(hp) tags.push("体力"+hp+"%以下");
+ (selected.traitFx||[]).forEach(t=> tags.push(TRAIT_FX_LABELS[t]||t));
+ (selected.traitFxStatUp||[]).forEach(s=> tags.push("上昇:"+s));
+ (selected.traitFxStatDown||[]).forEach(s=> tags.push("低下:"+s));
+ (selected.traitFxAbnormal||[]).forEach(s=> tags.push("異常:"+s));
+ (selected.traitFxReduceKind||[]).forEach(k=> tags.push("軽減:"+k));
+ (selected.traitFxReduceBullet||[]).forEach(b=> tags.push("弾種:"+b));
+ const race = (document.getElementById("qTraitReduceRace")?.value || "").trim();
+ if(race) tags.push("種族:"+race);
+ return tags;
+}
+
 function isSpecialSkillSearchActive(){
  if((selected.char||[]).length) return true;
  if((selected.r2Source||[]).length || (selected.r2Stat||[]).length) return true;
@@ -19398,6 +19478,17 @@ function adminSpellStatsComplete(c){
    });
   });
  }) && attackCount > 0;
+}
+
+/** 後から追加した数値（威力・命中・CRI）がスペカ系で揃っているキャラ → 一般公開対象 */
+function isCharPowerDataComplete(c){
+ if(!c) return false;
+ try{ return adminSpellStatsComplete(c); }catch(e){ return false; }
+}
+/** 管理者、または数値入力完了キャラなら火力指数・ダメ計を利用可 */
+function canUseDamageFeatures(c){
+ try{ if(typeof isAdmin === "function" && isAdmin()) return true; }catch(e){}
+ return isCharPowerDataComplete(c);
 }
 function excludeEnteredSpellStats(){
  return isAdmin() && document.getElementById("adminExcludeSpellStats")?.getAttribute("aria-pressed") === "true";
@@ -21458,7 +21549,10 @@ function formatDamageCalcFormulaHtml(stats, rows, settings, breakdown){
 }
 
 function damageIndexHtml(characterId, attackKey, attack, view){
- if(!isAdmin() || attack.range === "補助" || !characterId || !view) return "";
+ if(!characterId || !view || !attack || attack.range === "補助") return "";
+ const _c = (typeof data !== "undefined" ? data : []).find(item=>String(item.id)===String(characterId))
+  || (typeof dataAll !== "undefined" ? dataAll : []).find(item=>String(item.id)===String(characterId));
+ if(typeof canUseDamageFeatures === "function" ? !canUseDamageFeatures(_c) : !isAdmin()) return "";
  const index = getBaselineDamageIndex(attack,view);
  const value = index === null ? "データ不足" : damageDisplay(index);
  return `<button type="button" class="btn-sm damage-index-btn" data-damage-char="${esc(String(characterId))}" data-damage-attack="${esc(attackKey)}" data-damage-side="${esc(view.side || "")}"
@@ -21851,30 +21945,90 @@ function charsWithEnabledSpecialSkills(skillNames, excludeCharId, sideHint){
  // 同名キャラの転生前後は両方出す
  return out;
 }
+
+/** 他キャラ検索：名前部分一致・特殊スキル（任意） */
+function charsMatchingAllySearch(opts){
+ const excludeCharId = opts && opts.excludeCharId;
+ const nameQ = String((opts && opts.name) || "").trim();
+ const want = (opts && opts.skillNames || []).map(String).filter(Boolean);
+ if(!nameQ && !want.length) return [];
+ if(!Array.isArray(data)) return [];
+ const out = [];
+ data.forEach(c=>{
+  if(!c || String(c.id) === String(excludeCharId)) return;
+  if(nameQ){
+   const nm = c.character || "";
+   const ok = (typeof textIncludesNorm === "function")
+    ? textIncludesNorm(nm, nameQ)
+    : String(nm).toLowerCase().includes(nameQ.toLowerCase());
+   if(!ok) return;
+  }
+  const sides = [];
+  try{
+   const rb = (typeof getCharRebirth==="function") ? getCharRebirth(c) : {enabled:false};
+   if(rb && rb.enabled){
+    sides.push({side:"before", pack:packFromCharacterSide(c,"before")});
+    sides.push({side:"after", pack:packFromCharacterSide(c,"after")});
+   }else{
+    sides.push({side:"before", pack:packFromCharacterSide(c,"before")});
+   }
+  }catch(e){ return; }
+  sides.forEach(({side, pack})=>{
+   if(!pack) return;
+   const ss = pack.specialSkills || {};
+   let hit = [];
+   if(want.length){
+    hit = want.filter(name => ss[name] && ss[name].enabled);
+    if(!hit.length) return;
+   }else{
+    // 名前のみ：火力関連の特殊スキルがオンなら表示用に列挙
+    const dmgList = (typeof ALLY_DAMAGE_SPECIAL_SKILLS !== "undefined") ? ALLY_DAMAGE_SPECIAL_SKILLS : [];
+    hit = dmgList.filter(name => ss[name] && ss[name].enabled);
+   }
+   // スキルが1つも無くても名前検索なら出す（通常スキルバフ用）
+   const hasSkill = Array.isArray(pack.skills) && pack.skills.some(sk => sk && (sk.name || (sk.effects && Object.values(sk.effects).some(a=>Array.isArray(a)&&a.length))));
+   if(!want.length && !hasSkill && !hit.length) return;
+   out.push({
+    id: c.id,
+    side,
+    character: c.character || "",
+    epithet: (pack.epithet || c.details?.epithet || ""),
+    symbol: pack.symbol || c.symbol || "",
+    pack,
+    matchedSkills: hit
+   });
+  });
+ });
+ return out;
+}
 function allySkillSelectionLabel(entry, skillIndex){
  const sk = entry?.pack?.skills?.[skillIndex];
  const nm = sk && sk.name ? String(sk.name).trim() : "";
  return (entry.character||"他キャラ") + (entry.side==="after"?"（転生後）":"") + " スキル"+(skillIndex+1) + (nm ? "「"+nm+"」" : "");
 }
 function renderAllySkillPickerHtml(excludeCharId){
- const specialOpts = (typeof SPECIAL_SKILLS !== "undefined" ? SPECIAL_SKILLS : [])
-  .filter(n => n && n !== "禁止解除")
+ const list = (typeof ALLY_DAMAGE_SPECIAL_SKILLS !== "undefined" && ALLY_DAMAGE_SPECIAL_SKILLS.length)
+  ? ALLY_DAMAGE_SPECIAL_SKILLS
+  : ((typeof SPECIAL_SKILLS !== "undefined" ? SPECIAL_SKILLS : []).filter(n => n && n !== "禁止解除" && n !== "スキル再使用ターン数短縮"));
+ const specialOpts = list
   .map(n=>`<label class="damage-check" style="margin:2px 6px 2px 0;"><input type="checkbox" data-ally-ss="${esc(n)}">${esc(n)}</label>`)
   .join("");
  return `
   <details class="damage-ally-skills" open>
    <summary>他キャラクターのスキルを使用</summary>
-   <p class="mini" style="line-height:1.5;">①特殊スキルを選ぶ → ②候補キャラが出る → ③<strong>各キャラの下の青い枠</strong>で陽攻・陰攻・速力などを変更（蓄積・逆相用）。キャラ／スキルにチェックを入れて計算に含めます。</p>
-   <p class="mini">選んだ特殊スキル（共鳴・響奏など）と、選んだキャラのスキル1〜4のバフ／デバフを火力計算に加えます。</p>
+   <p class="mini" style="line-height:1.5;">①<strong>キャラ名</strong>または<strong>特殊スキル</strong>で候補を出す → ②チェック → ③青い枠でステ変更（蓄積・逆相用）。選んだスキルのバフ／特殊スキルを火力計算に加えます。</p>
    <div data-special-priority-panel class="hidden" style="margin:8px 0;padding:10px;border:1px solid rgba(0,86,179,.3);border-radius:10px;background:rgba(240,248,255,.85);">
     <div class="mini" style="font-weight:700;color:#004085;margin-bottom:6px;">特殊スキルの競合（優先する側を選択）</div>
-    <p class="mini" style="margin:0 0 8px;color:#555;line-height:1.45;">自機と他キャラ、または他キャラ同士で同じ特殊スキルが有効なときだけ表示されます。スキルごとに優先を変えられます。</p>
+    <p class="mini" style="margin:0 0 8px;color:#555;line-height:1.45;">自機と他キャラ、または他キャラ同士で同じ特殊スキルが有効なときだけ表示されます。</p>
     <div data-special-priority-list></div>
    </div>
-   <div class="mini" style="font-weight:700;margin:6px 0 4px;">特殊スキルで絞り込み</div>
-   <div data-ally-ss-list style="display:flex;flex-wrap:wrap;gap:4px;max-height:120px;overflow:auto;padding:4px 0;">${specialOpts}</div>
+   <div class="mini" style="font-weight:700;margin:6px 0 4px;">キャラ名で検索</div>
+   <input type="search" class="input" data-ally-char-search placeholder="キャラ名（部分一致）" autocomplete="off" style="margin-bottom:8px;">
+   <div class="mini" style="font-weight:700;margin:6px 0 4px;">特殊スキルで絞り込み（火力関連のみ）</div>
+   <div class="mini" style="margin:0 0 4px;color:#666;">再使用短縮・禁止解除などは非表示</div>
+   <div data-ally-ss-list style="display:flex;flex-wrap:wrap;gap:4px;max-height:140px;overflow:auto;padding:4px 0;">${specialOpts}</div>
    <div class="mini" style="font-weight:700;margin:10px 0 4px;">対象キャラクター</div>
-   <div data-ally-char-list class="mini" style="color:#666;">特殊スキルを選ぶと候補が出ます</div>
+   <div data-ally-char-list class="mini" style="color:#666;">名前または特殊スキルで検索してください</div>
    <div data-ally-stats-panel style="margin-top:10px;"></div>
   </details>`;
 }
@@ -21947,13 +22101,16 @@ function rebuildAllyCharList(form, excludeCharId){
  const box = form && form.querySelector("[data-ally-char-list]");
  if(!box) return;
  const selectedSs = [...form.querySelectorAll("[data-ally-ss]:checked")].map(el=>el.dataset.allySs).filter(Boolean);
- if(!selectedSs.length){
-  box.innerHTML = '<span class="mini" style="color:#666;">特殊スキルを選ぶと候補が出ます</span>';
+ const nameQ = (form.querySelector("[data-ally-char-search]")?.value || "").trim();
+ if(!selectedSs.length && !nameQ){
+  box.innerHTML = '<span class="mini" style="color:#666;">名前または特殊スキルで検索してください</span>';
   return;
  }
  const prevChecked = new Set([...form.querySelectorAll("[data-ally-skill]:checked")].map(el=>el.dataset.allySkill));
  const prevCharChecked = new Set([...form.querySelectorAll("[data-ally-char]:checked")].map(el=>el.dataset.allyChar));
- const list = charsWithEnabledSpecialSkills(selectedSs, excludeCharId);
+ const list = (typeof charsMatchingAllySearch === "function")
+  ? charsMatchingAllySearch({ name: nameQ, skillNames: selectedSs, excludeCharId })
+  : charsWithEnabledSpecialSkills(selectedSs, excludeCharId);
  if(!list.length){
   box.innerHTML = '<span class="mini" style="color:#666;">該当するキャラがいません</span>';
   return;
@@ -22266,9 +22423,10 @@ function groupAllySkillSelections(allySkills){
 }
 
 function openDamageCalculator(charId, attackKey, side){
- if(!isAdmin()) return;
- const c = data.find(item=>String(item.id)===String(charId));
+ const c = (typeof data !== "undefined" ? data : []).find(item=>String(item.id)===String(charId))
+  || (typeof dataAll !== "undefined" ? dataAll : []).find(item=>String(item.id)===String(charId));
  if(!c) return;
+ if(typeof canUseDamageFeatures === "function" ? !canUseDamageFeatures(c) : !isAdmin()) return;
  const currentSide = side || getViewSide(c);
  const pack = packFromCharacterSide(c,currentSide);
  const attack = pack.attacks?.[attackKey];
@@ -22841,6 +22999,10 @@ function openDamageCalculator(charId, attackKey, side){
    refresh();
    return;
   }
+  if(t && t.matches && t.matches("[data-ally-char-search]")){
+   rebuildAllyCharList(form, c.id);
+   return;
+  }
   if(t && t.matches && t.matches("[data-ally-char]")){
    const key = t.dataset.allyChar;
    form.querySelectorAll('[data-ally-skill][data-ally-char-ref="'+CSS.escape(key)+'"]').forEach(el=>{ el.checked = t.checked; });
@@ -22884,7 +23046,7 @@ function openDamageCalculator(charId, attackKey, side){
    const v = t.getAttribute("data-attr-aff-preset");
    form.querySelectorAll("select[name^=attrAff_]").forEach(el=>{ el.value = v; });
   }
-  if(t && (t.matches && (t.matches("[data-ally-skill]") || t.matches("[data-ally-ss]") || t.matches("[data-ally-char]") || t.hasAttribute("data-ally-stat")))){
+  if(t && (t.matches && (t.matches("[data-ally-skill]") || t.matches("[data-ally-ss]") || t.matches("[data-ally-char]") || t.matches("[data-ally-char-search]") || t.hasAttribute("data-ally-stat")))){
    try{ rebuildAllyStatsPanel(form, c && c.id); }catch(e){}
   }
   if(t && t.name){
@@ -23042,6 +23204,33 @@ function renderResults(arr){
     const ss = vm.specialSkills || {};
     const skillTags = formatSpecialSkillsHtml(ss, { filterBySearch: true });
     if(skillTags) tiles += `<div class="bento-tile"><div class="tile-label">特殊スキル</div>${skillTags}</div>`;
+   }
+   if(typeof isSkillSearchActive === "function" && isSkillSearchActive()){
+    const skills = vm.skills || [];
+    const matched = skills.filter(sk => sk && (typeof skillMatchesSearchFilters === "function" ? skillMatchesSearchFilters(sk) : true));
+    const cond = (typeof describeSkillSearchTags === "function" ? describeSkillSearchTags() : []).map(x=>`<span class="tag tag-kind">${esc(x)}</span>`).join("");
+    if(matched.length || cond){
+     const body = matched.map((sk,i)=>{
+      const nm = esc(sk.name || ("スキル"));
+      const cd = (sk.cooldown!==""&&sk.cooldown!=null) ? ` <span class="muted">（${esc(String(sk.cooldown))}T）</span>` : "";
+      const lines = (typeof skillWikiLines==="function" ? skillWikiLines(sk) : []).map(x=>`<div class="skill-effect-text skill-effect-match">・${esc(x)}</div>`).join("");
+      return `<div style="margin:4px 0;"><b>${nm}</b>${cd}${lines}</div>`;
+     }).join("") || '<span class="muted">条件に一致するスキル行</span>';
+     tiles += `<div class="bento-tile"><div class="tile-label">通常スキル ${cond}</div>${body}</div>`;
+    }
+   }
+   if(typeof isTraitSearchActive === "function" && isTraitSearchActive()){
+    const traits = vm.traits || [];
+    const matched = traits.filter(tr => tr && (typeof traitMatchesSearchFilters === "function" ? traitMatchesSearchFilters(tr) : true));
+    const cond = (typeof describeTraitSearchTags === "function" ? describeTraitSearchTags() : []).map(x=>`<span class="tag tag-kind">${esc(x)}</span>`).join("");
+    if(matched.length || cond){
+     const body = matched.map(tr=>{
+      const nm = esc(tr.name || "特性");
+      const wl = (typeof traitWikiLines==="function" ? traitWikiLines(tr, vm.side) : []).map(x=>`<div class="trait-effect-text skill-effect-match">・${esc(x)}</div>`).join("");
+      return `<div style="margin:4px 0;"><b>${nm}</b>${wl}</div>`;
+     }).join("") || '<span class="muted">条件に一致する特性</span>';
+     tiles += `<div class="bento-tile"><div class="tile-label">特性 ${cond}</div>${body}</div>`;
+    }
    }
 
    if(showAbilities){
@@ -26650,11 +26839,16 @@ function formatBgmSkillsTraitsHtml(pack, opts){
      if(!sk.name && !sk.cooldown && !hasFx && !sk.text && !slotHtmls[i]) return;
     h += `<div class="skill-entry" style="margin:6px 0;padding:8px;border:1px solid rgba(160,130,70,.25);border-radius:8px;">`;
     h += `<div><b>スキル${i+1}</b> ${esc(skillDisplayName(sk.name,pack.side,pack.rebirth))} ${sk.cooldown!==""&&sk.cooldown!=null?`<span class="muted">（再使用ターン数${esc(sk.cooldown)}）</span>`:""}</div>`;
+    const skillMatched = (typeof isSkillSearchActive==="function" && isSkillSearchActive() && typeof skillMatchesSearchFilters==="function" && skillMatchesSearchFilters(sk));
     skillWikiLines(sk).forEach(x=>{
      const text = esc(x);
      const matchedBan = (selected.char||[]).includes("禁止解除") && x.includes("禁止状態");
-     h += `<div class="skill-effect-text">・${matchedBan ? `<mark class="hl">${text}</mark>` : text}</div>`;
+     const matched = skillMatched || matchedBan;
+     h += `<div class="skill-effect-text${skillMatched?" skill-effect-match":""}">・${matched ? `<mark class="hl">${text}</mark>` : text}</div>`;
     });
+    if(skillMatched && sk.name){
+     // name highlight via class on entry already covered by lines
+    }
     if(slotHtmls[i]) h += `<div class="skill-slot-special">${slotHtmls[i]}</div>`;
     h += `</div>`;
    });
@@ -26669,7 +26863,9 @@ function formatBgmSkillsTraitsHtml(pack, opts){
     if(!wl.length && !tr.name) return;
     h += `<div style="margin:6px 0;padding:8px;border:1px solid rgba(160,130,70,.2);border-radius:8px;">`;
     if(tr.name) h += `<div><b>${esc(tr.name)}</b></div>`;
-    wl.forEach(x=>{ h += `<div class="trait-effect-text">・${esc(x)}</div>`; });
+    const traitMatched = (typeof isTraitSearchActive==="function" && isTraitSearchActive() && typeof traitMatchesSearchFilters==="function" && traitMatchesSearchFilters(tr));
+    wl.forEach(x=>{ h += `<div class="trait-effect-text${traitMatched?" skill-effect-match":""}">・${traitMatched ? `<mark class="hl">${esc(x)}</mark>` : esc(x)}</div>`; });
+    if(traitMatched && tr.name){ /* highlighted lines */ }
     if(tr.text && tr.type !== "特殊" && wl.length) h += `<div class="trait-effect-text">${esc(tr.text)}</div>`;
     h += `</div>`;
    });
