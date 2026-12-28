@@ -9583,14 +9583,26 @@ function formatCharIdentityLabel(c, opts){
 }
 function resolveCharByPartner(p){
  if(!p) return null;
+ const pool = [];
+ const seen = new Set();
+ (Array.isArray(dataAll) && dataAll.length ? dataAll : (data||[])).forEach(c=>{
+  if(!c || seen.has(String(c.id))) return;
+  seen.add(String(c.id));
+  pool.push(c);
+ });
+ (data||[]).forEach(c=>{
+  if(!c || seen.has(String(c.id))) return;
+  seen.add(String(c.id));
+  pool.push(c);
+ });
  const id = p.id != null ? String(p.id) : "";
  if(id){
-  const byId = (data||[]).find(c => c && String(c.id) === id);
+  const byId = pool.find(c => c && String(c.id) === id);
   if(byId) return byId;
  }
  const nm = p.name || "";
  if(nm){
-  const byName = (data||[]).filter(c => c && c.character === nm);
+  const byName = pool.filter(c => c && c.character === nm);
   if(byName.length === 1) return byName[0];
   // 汎異・二つ名付きで一致
   if(p.symbol || p.epithet){
@@ -10574,6 +10586,39 @@ function formatSpecialSkillsGroupedByLocation(ss, options){
  }).join("");
 }
 
+
+/** X-Change対応キャラ：スキル枠外に検索結果風でまとめて表示 */
+function formatXChangePartnersHtml(ss, options){
+ options = options || {};
+ const d = ss && (ss["X-Change"] || ss["XChange"]);
+ if(!d || !d.enabled) return "";
+ const partners = Array.isArray(d.partners) ? d.partners.filter(Boolean) : [];
+ if(!partners.length) return "";
+ const cards = partners.map(p=>{
+  const ch = (typeof resolveCharByPartner === "function") ? resolveCharByPartner(p) : null;
+  const name = ch ? (ch.character || "") : (p.name || p.id || "（不明）");
+  const symbol = ch ? ((typeof getCharSymbol === "function") ? getCharSymbol(ch) : (ch.symbol || "")) : (p.symbol || "");
+  const epithet = ch ? (ch.details?.epithet || ch.epithet || "") : (p.epithet || "");
+  const rar = ch ? (ch.rarity || (ch.details||{}).rarity || "") : "";
+  let cid = ch ? String(ch.id) : (p.id != null ? String(p.id) : "");
+  const sub = [symbol, epithet].filter(Boolean).join(" / ");
+  const rarHtml = rar ? `<span class="char-rarity ${typeof rarityClass==="function"?rarityClass(rar):""}">${esc(rar)}</span>` : "";
+  const openAttr = cid ? ` data-open-char="${esc(cid)}" style="cursor:pointer;"` : "";
+  return `<div class="result xc-partner-card" ${openAttr} style="padding:10px 12px;margin:6px 0;animation:none;">
+   <div class="bento-head" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">
+    ${rarHtml}
+    <span style="font-weight:800;">${esc(name)}</span>
+    ${sub ? `<span class="mini" style="color:#666;">${esc(sub)}</span>` : ""}
+   </div>
+  </div>`;
+ }).join("");
+ return `<div class="box xc-partners-block" style="background:#f9f9f9;margin-top:10px;">
+  <div class="title">X-Change 対応キャラ</div>
+  <div class="mini" style="margin-bottom:6px;color:#666;">タップでキャラ詳細を開きます</div>
+  ${cards}
+ </div>`;
+}
+
 function formatSpecialSkillsHtml(ss, opts){
  const options = opts || {};
  const src = normalizeSpecialSkillsObject(ss);
@@ -10686,7 +10731,8 @@ function formatSpecialSkillsContent(ss, options){
      specialSkillDetailLineHtml(x, line, matched, options)
     ).join("");
    }
-   if(partners.length){
+   // 対応キャラはスキル枠内に出さず、詳細の枠外（formatXChangePartnersHtml）でまとめて表示
+   if(partners.length && !options.activationLocation && !options.hidePartners && options.inlinePartners){
     const links = partners.map(p=>{
      if(!p) return "";
      const ch = (typeof resolveCharByPartner==="function") ? resolveCharByPartner(p) : null;
@@ -10700,7 +10746,6 @@ function formatSpecialSkillsContent(ss, options){
      }
      return `<span class="tag tag-kind">${esc(label)}</span>`;
     }).filter(Boolean).join(" ");
-    // 対応キャラリンクは残し、スキル名の丸タグは使わない
     body += `<div class="skill-effect-text" style="margin:2px 0;line-height:1.55;">・${links}${suffix ? esc(suffix) : ""}</div>`;
    }
    if(body) parts.push(body);
@@ -23799,7 +23844,8 @@ function openAttackModal(id, attackKey){
 
 function openModal(id){
  try{ resetFeatureTipsPass(); }catch(err){}
- const c = data.find(x => String(x.id) === String(id));
+ let c = (data||[]).find(x => String(x.id) === String(id));
+ if(!c && Array.isArray(dataAll)) c = dataAll.find(x => String(x.id) === String(id));
  if(!c) return;
 
  const canEdit = isAdmin();
@@ -23809,6 +23855,9 @@ function openModal(id){
  const specialSkillsHtml = (typeof formatSpecialSkillsGroupedByLocation === "function")
   ? formatSpecialSkillsGroupedByLocation(ss, { emptyText:'<span class="muted">なし</span>' })
   : formatSpecialSkillsHtml(ss, { emptyText:'<span class="muted">なし</span>', showSpecialName:true, showActivationLabel:true });
+ const xChangePartnersHtml = (typeof formatXChangePartnersHtml === "function")
+  ? formatXChangePartnersHtml(ss)
+  : "";
  const sideLabel = vm.rebirth ? (vm.side === "after" ? "転生後" : "転生前") : "";
 
  const showModalTip = vm.rebirth && shouldShowRebirthTip();
@@ -23856,7 +23905,7 @@ function openModal(id){
   <div class="box" style="background:#f9f9f9">
    <div class="title">特殊スキル</div>
    <div>
-     ${specialSkillsHtml}
+     ${specialSkillsHtml}${xChangePartnersHtml||""}
    </div>
   </div>
 
