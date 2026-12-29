@@ -17032,57 +17032,90 @@ function gamerchExtractRows(raw){
 function extractDenseBulletStats(raw){
  const text = String(raw || "").normalize("NFKC");
  const rows = [];
- // スマホWiki等で「x1780%10%」= 弾数17・命中80・CRI10 と連結される
- // 弾数1〜2桁、命中2〜3桁（75〜100など）、CRI1〜3桁
- const re = /(陽気|陰気)\s*(\d+(?:\.\d+)?)\s*[xX×]\s*(\d{1,2})(\d{2,3})\s*%\s*(\d{1,3})\s*%/g;
+ // 名前(任意) + 陽気|陰気 + 威力x弾数命中%CRI%（x1780%10% = 17発・80%・10%）
+ const re = /([ぁ-んァ-ヶ一-龥A-Za-z0-9ー・＋+ⅡI]{1,40}?)(陽気|陰気)\s*(\d+(?:\.\d+)?)\s*[xX×]\s*(\d{1,2})(\d{2,3})\s*%\s*(\d{1,3})\s*%/g;
  let m;
  while((m = re.exec(text))){
-  const acc = Number(m[4]);
-  const cri = Number(m[5]);
-  // 命中が異常値なら弾数を1桁に再解釈（例: まれなケースの保険）
-  let count = m[3], accuracy = m[4], critical = m[5];
-  if(acc > 100 && m[3].length === 2){
-   // x1780 が x1 + 780 になった場合など → 先頭1桁を弾数に
-   const c1 = m[3].slice(0,1);
-   const rest = m[3].slice(1) + m[4];
-   if(rest.length >= 2 && rest.length <= 3 && Number(rest) <= 100){
-    count = c1; accuracy = rest;
-   }
-  }
+  let count = m[4], accuracy = m[5], critical = m[6];
   if(Number(accuracy) > 100 || Number(critical) > 100) continue;
+  let name = String(m[1]||"").trim();
+  name = name.replace(/(?:P|属性|弾幕名|陰陽|弾種別|威力|弾数|命中|CRI|追加効果|期待威力|追加|累計)+$/u,"").trim();
+  name = name.replace(/^(?:追加|累計|期待威力|表)+/,"").trim();
   rows.push({
-   power: m[2],
+   power: m[3],
    accuracy: String(Number(accuracy)),
    critical: String(Number(critical)),
    count: String(Number(count)),
-   kind: m[1]
+   kind: m[2],
+   name: name
   });
-  if(rows.length >= 12) break;
+  if(rows.length >= 36) break;
+ }
+ // 名前付きで取れない場合は従来パターン
+ if(!rows.length){
+  const re2 = /(陽気|陰気)\s*(\d+(?:\.\d+)?)\s*[xX×]\s*(\d{1,2})(\d{2,3})\s*%\s*(\d{1,3})\s*%/g;
+  while((m = re2.exec(text))){
+   if(Number(m[4]) > 100 || Number(m[5]) > 100) continue;
+   rows.push({ power:m[2], accuracy:String(Number(m[4])), critical:String(Number(m[5])), count:String(Number(m[3])), kind:m[1], name:"" });
+   if(rows.length >= 36) break;
+  }
  }
  return rows;
 }
-/** 貼り付け文を攻撃キー単位にざっくり分割（一括用） */
+function denseBulletNameStem(name){
+ return String(name||"")
+  .replace(/^(?:大|特|超|極|最|ハイ|メガ|ギガ|テラ|ペタ)+/u, "")
+  .replace(/\s+/g,"")
+  .trim();
+}
+/** 密集表を攻撃ごとの弾グループに分割 */
+function groupDenseBulletStats(raw){
+ const all = extractDenseBulletStats(raw);
+ if(!all.length) return [];
+ // 名前が全く取れない密集表は 6 発ずつ区切る（拡散→集中の順を想定）
+ if(all.every(r=>!String(r.name||"").trim())){
+  const groups = [];
+  for(let i=0;i<all.length;i+=6) groups.push(all.slice(i, i+6));
+  return groups;
+ }
+ const groups = [];
+ let cur = [];
+ let stem = "";
+ all.forEach(row=>{
+  const st = denseBulletNameStem(row.name);
+  const stemChanged = st && stem && st !== stem && cur.length > 0;
+  const fullGroup = cur.length >= 6;
+  if(stemChanged || fullGroup){
+   groups.push(cur);
+   cur = [];
+   stem = "";
+  }
+  if(st) stem = st;
+  cur.push(row);
+ });
+ if(cur.length) groups.push(cur);
+ return groups;
+}
+/** 貼り付け文を攻撃キー単位に分割。マーカー無しは null、他攻撃のみは "" */
 function sliceDenseStatsTextForAttack(raw, attackKey){
  const text = String(raw || "");
  const markers = [
   { key:"spread", re: /拡散ショット/ },
   { key:"focus", re: /集中ショット/ },
   { key:"spell1", re: /(?:スペルカード\s*[1１]|必殺[「『]|符カード[1１])/ },
-  { key:"spell2", re: /(?:スペルカード\s*[2２]|夜符[「『]|符カード[2２])/ },
+  { key:"spell2", re: /(?:スペルカード\s*[2２]|夜符[「『]|日符[「『]|月符[「『]|符カード[2２])/ },
   { key:"lastWord", re: /(?:LASTWORD|ラストワード|ラスワ)/i }
  ];
  const hits = [];
  markers.forEach(mk=>{
-  const m = text.match(mk.re);
+  const m = mk.re.exec(text);
   if(m && m.index != null) hits.push({ key: mk.key, at: m.index });
+  mk.re.lastIndex = 0;
  });
  hits.sort((a,b)=>a.at-b.at);
- if(!hits.length) return text;
+ if(!hits.length) return null;
  const mine = hits.filter(h=>h.key === attackKey);
- if(!mine.length){
-  // マーカー無し or 該当なし → 全文（単一攻撃貼り付け）
-  return text;
- }
+ if(!mine.length) return "";
  const start = mine[0].at;
  const next = hits.find(h=>h.at > start && h.key !== attackKey);
  const end = next ? next.at : text.length;
@@ -17191,7 +17224,7 @@ function splitWikiBulletPowerTables(raw){
    if(t[0] === "0" && t.some(x=>/^[日月火水木金土星無]属性$/.test(x))) idx.push(i);
   });
  }
- if(idx.length < 2) return { dual:false, beforeText:"", afterText:"", prefixText:"", extra:0 };
+ if(idx.length < 2 || multiAttack) return { dual:false, beforeText:"", afterText:"", prefixText:"", extra:0 };
  return {
   dual: true,
   prefixText: lines.slice(0, idx[0]).join("\n"),
@@ -17294,13 +17327,16 @@ function applyBulletStatsRowsToAttackObj(attackObj, rows){
  return changed;
 }
 
-function importBulletStatsOnly(attackKey, raw){
+function importBulletStatsOnly(attackKey, raw, options){
+ const opts = options || {};
  const attack = attackData[attackKey];
  const status = document.getElementById("stats-attack-status-"+attackKey);
  const show = message=>{ if(status) status.textContent=message; };
  if(!attack || attack.range === "補助"){ show("バレットのない攻撃には取り込めません。"); return; }
   // 威力表が2つ：1つ目の表＝転生前、2つ目の表＝転生後
- const dual = isGamerchPaste(String(raw||"")) ? { dual:false } : splitWikiBulletPowerTables(raw);
+ const dual = (opts && opts.bulkKeys) || isGamerchPaste(String(raw||""))
+  ? { dual:false }
+  : splitWikiBulletPowerTables(raw);
  if(dual.dual){
   const pb = parseBulletStatsOnly(dual.beforeText, attackKey);
   if(pb.error){ show("転生前（1つ目の表）：" + pb.error); return; }
@@ -17365,9 +17401,11 @@ function importBulletStatsOnly(attackKey, raw){
  if(sliceRaw != null){
   parsed = parseBulletStatsOnly(sliceRaw, attackKey);
  } else {
-  // 2) 見出し無し：弾名語幹でグループ分けし、キー順に割当
+  // 2) 見出し無し：弾名語幹でグループ分けし、一括キー順に割当
   try{
-   const order = ["spread","focus","spell1","spell2","lastWord"];
+   const order = (opts && Array.isArray(opts.bulkKeys) && opts.bulkKeys.length)
+    ? opts.bulkKeys
+    : ["spread","focus","spell1","spell2","lastWord"];
    const groups = (typeof groupDenseBulletStats === "function") ? groupDenseBulletStats(raw) : [];
    const gi = order.indexOf(attackKey);
    if(gi >= 0 && groups[gi] && groups[gi].length){
