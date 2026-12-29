@@ -3965,19 +3965,19 @@ details.spell-effect-acc .spell-effect-body{margin-top:6px}
 <div class="form-acc-body">
   <div class="char-extra-wiki" style="margin-bottom:12px;padding:10px;border:1px dashed #8ab4d4;border-radius:10px;background:rgba(240,247,255,.85);">
    <div class="mini" style="font-weight:700;margin-bottom:6px;color:#0056b3;">ショット二種（拡散・集中）</div>
-   <div class="mini" style="margin-bottom:6px;color:#666;line-height:1.45;">拡散ショット／集中ショットのWiki・Gamerch文をまとめて貼り付け。</div>
+   <div class="mini" style="margin-bottom:6px;color:#666;line-height:1.45;">拡散・集中のWiki／Gamerch表を貼り付け。<b>威力・命中・CRIのみ</b>取り込みます（名前・属性・特殊弾は変えません）。</div>
    <textarea id="bulkShotsPaste" class="input" rows="8" style="width:100%;border-radius:10px;font-size:12px;line-height:1.45;resize:vertical;" placeholder="拡散ショット詳細 / 集中ショット詳細"></textarea>
    <div class="row" style="gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap;">
-    <button type="button" class="btn-sm" id="bulkShotsImportBtn" style="font-weight:700;">ショットを一括取込</button>
+    <button type="button" class="btn-sm" id="bulkShotsImportBtn" style="font-weight:700;">ショットの威力・命中・CRIを一括取込</button>
     <span class="mini" id="bulkShotsImportStatus" style="color:#666;"></span>
    </div>
   </div>
   <div class="char-extra-wiki" style="padding:10px;border:1px dashed #8ab4d4;border-radius:10px;background:rgba(240,247,255,.85);">
    <div class="mini" style="font-weight:700;margin-bottom:6px;color:#0056b3;">スペカ三種（スペカ1・2・LASTWORD）</div>
-   <div class="mini" style="margin-bottom:6px;color:#666;line-height:1.45;">スペルカード1／2／LASTWORDの文をまとめて貼り付け。</div>
+   <div class="mini" style="margin-bottom:6px;color:#666;line-height:1.45;">スペカ1／2／LASTWORDのWiki／Gamerch表を貼り付け。<b>威力・命中・CRIのみ</b>取り込みます（名前・属性・特殊弾は変えません）。</div>
    <textarea id="bulkSpellsPaste" class="input" rows="10" style="width:100%;border-radius:10px;font-size:12px;line-height:1.45;resize:vertical;" placeholder="スペルカード1 / スペルカード2 / LASTWORD"></textarea>
    <div class="row" style="gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap;">
-    <button type="button" class="btn-sm" id="bulkSpellsImportBtn" style="font-weight:700;">スペカを一括取込</button>
+    <button type="button" class="btn-sm" id="bulkSpellsImportBtn" style="font-weight:700;">スペカの威力・命中・CRIを一括取込</button>
     <span class="mini" id="bulkSpellsImportStatus" style="color:#666;"></span>
    </div>
   </div>
@@ -18178,20 +18178,60 @@ function bindPerAttackWikiImport(){
 
 
 /** ショット二種（拡散・集中）一括取込 */
-function importBulkShots(text){
- return importWikiPaste(text, {
-  allowedKeys: ["spread", "focus"],
-  statusId: "bulkShotsImportStatus",
-  textId: "bulkShotsPaste"
+/** ショット／スペカ一括：威力・命中・CRIのみ取り込み */
+function importBulkBulletStatsOnly(text, keys, statusId, textId){
+ const raw = String(text || "").trim();
+ const st = statusId ? document.getElementById(statusId) : null;
+ const show = (msg)=>{ if(st) st.textContent = msg; };
+ if(!raw){
+  show("テキストが空です。");
+  alert("テキストが空です。");
+  return { ok:false, summary:[] };
+ }
+ const notes = [];
+ const fails = [];
+ (keys || []).forEach(key=>{
+  const attack = attackData[key];
+  if(!attack) return;
+  if(attack.range === "補助"){ fails.push(((ATTACKS.find(x=>x[0]===key)||[key,key])[1]) + "（補助のためスキップ）"); return; }
+  // 一時的に各攻撃のステータス欄へ結果を出し、まとめて報告
+  const perStatus = document.getElementById("stats-attack-status-"+key);
+  const prev = perStatus ? perStatus.textContent : "";
+  try{
+   importBulletStatsOnly(key, raw);
+  }catch(e){
+   fails.push(((ATTACKS.find(x=>x[0]===key)||[key,key])[1]) + "：エラー");
+   return;
+  }
+  const msg = perStatus ? String(perStatus.textContent || "").trim() : "";
+  const label = (ATTACKS.find(x=>x[0]===key)||[key,key])[1];
+  if(msg && !/見つかりません|取り込めません|入力してください/.test(msg)){
+   notes.push(label + "：" + msg);
+  }else if(msg){
+   fails.push(label + "：" + msg);
+  }else{
+   fails.push(label + "：取り込みなし");
+  }
+  if(perStatus && prev != null) perStatus.textContent = prev;
  });
+ try{ if(textId){ const ta = document.getElementById(textId); if(ta) ta.value = ""; } }catch(e){}
+ if(notes.length){
+  const summary = notes.join(" ／ ");
+  show(summary);
+  alert("威力・命中・CRIのみ取り込みました\n" + notes.join("\n"));
+  return { ok:true, summary:notes };
+ }
+ const failMsg = fails.length ? fails.join(" ／ ") : "数値を検出できませんでした。";
+ show(failMsg);
+ alert(failMsg);
+ return { ok:false, summary:fails };
 }
-/** スペカ三種（スペカ1・2・LASTWORD）一括取込 */
+function importBulkShots(text){
+ return importBulkBulletStatsOnly(text, ["spread", "focus"], "bulkShotsImportStatus", "bulkShotsPaste");
+}
+/** スペカ三種（スペカ1・2・LASTWORD）一括取込（威力・命中・CRIのみ） */
 function importBulkSpells(text){
- return importWikiPaste(text, {
-  allowedKeys: ["spell1", "spell2", "lastWord"],
-  statusId: "bulkSpellsImportStatus",
-  textId: "bulkSpellsPaste"
- });
+ return importBulkBulletStatsOnly(text, ["spell1", "spell2", "lastWord"], "bulkSpellsImportStatus", "bulkSpellsPaste");
 }
 /** スキル・特性・能力を1ペーストで取り込み */
 function importBulkSkillTraitAbility(text){
