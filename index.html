@@ -16095,31 +16095,63 @@ function wikiImportPrePostEffects(a, raw, options){
   a.preEffects = createEmptyEffectBag();
   a.postEffects = createEmptyEffectBag();
  }
- const lines = String(raw||"")
-  .replace(/\t+/g, "\n")
-  .split(/\r?\n/)
-  .map(x=>x.trim())
-  .filter(Boolean);
+ // スマホ等の連結文を改行で分解
+ let s = String(raw||"").replace(/\r\n?/g, "\n").replace(/\t+/g, "\n");
+ // 見出しを独立行に
+ s = s.replace(/(攻撃前効果|発動前効果|攻撃後効果|発動後効果)/g, "\n$1\n");
+ s = s.replace(/(攻撃前効果のレベル別性能|攻撃後効果のレベル別性能|レベル別性能)/g, "\n$1\n");
+ // (nT)の直後に次の効果文が続く場合
+ s = s.replace(/([）)])\s*(?=(?:自身|味方|相手|対象|結界|霊力|体力|禁止))/g, "$1\n");
+ // 注釈付き効果: (スペカレベル依存)味方… を分離しやすいように
+ s = s.replace(/([）)])\s*(?=(?:\(?\s*)?(?:スペカレベル依存|ブースト依存|変動なし))/g, "$1\n");
+ const lines = s.split(/\n/).map(x=>x.trim()).filter(Boolean);
  let mode = opts.defaultMode || ""; // pre | post | ""
  let preCount = 0, postCount = 0, unparsed = 0;
+
+ function feed(line){
+  if(!line || !mode) return;
+  const bag = mode === "pre" ? a.preEffects : a.postEffects;
+  // 1行に複数効果が連結されている場合を分割
+  const chunks = [];
+  let rest = line;
+  // 「味方全体の…(3T)味方全体の…」や「相手単体の…(4T)」単位
+  const splitRe = /(?=(?:自身|味方全体|相手単体|相手全体|対象)(?:の|に))/g;
+  const parts = rest.split(splitRe).map(x=>x.trim()).filter(Boolean);
+  (parts.length ? parts : [line]).forEach(p=>{
+   const ok = wikiParsePrePostEffectLine(p, bag);
+   if(ok){
+    if(mode === "pre") preCount++; else postCount++;
+   }else if(/段階|付与|回復|上昇|増加|解除|アップ|ダウン|霊力/.test(p)){
+    unparsed++;
+   }
+  });
+ }
+
  for(const line of lines){
-  if(/攻撃前効果|発動前効果/.test(line) && !/攻撃後|発動後/.test(line)){ mode = "pre"; continue; }
-  if(/攻撃後効果|発動後効果/.test(line) && !/攻撃前|発動前/.test(line)){ mode = "post"; continue; }
-  if(/レベル別性能|追加\s*累計|^P\b/.test(line) && /属性|弾幕/.test(line)){ mode = ""; continue; }
+  // 見出し（効果文が同じ行に続く場合は本文を残す）
+  if(/攻撃前効果|発動前効果/.test(line) && !/レベル別/.test(line)){
+   mode = "pre";
+   const rest = line.replace(/^.*?(?:攻撃前効果|発動前効果)\s*/i, "").trim();
+   if(rest && !/攻撃後|発動後|レベル別/.test(rest)) feed(rest);
+   continue;
+  }
+  if(/攻撃後効果|発動後効果/.test(line) && !/レベル別/.test(line)){
+   mode = "post";
+   const rest = line.replace(/^.*?(?:攻撃後効果|発動後効果)\s*/i, "").trim();
+   if(rest && !/攻撃前|発動前|レベル別/.test(rest)) feed(rest);
+   continue;
+  }
   if(/レベル別性能/.test(line)){ mode = ""; continue; }
-  if(mode && /^[0-3]\b/.test(line) && /属性|\.jpg|陽気|陰気/.test(line)){ mode = ""; continue; }
+  if(/追加効果アイコン|期待威力|追加\s*累計|^P\b\s*属性/.test(line)){ mode = ""; continue; }
+  if(mode && /^[0-3]\b/.test(line) && /属性|\.jpg|陽気|陰気|弾幕/.test(line)){ mode = ""; continue; }
+  // バレット表の密集行（陰気3.47x17…）
+  if(/(陽気|陰気)\s*\d+(?:\.\d+)?\s*[xX×]/.test(line)){ mode = ""; continue; }
   if(/^(?:\(?\s*)?(?:スペカレベル依存|ブースト依存|変動なし)\s*\)?(?:\s*(?:or|OR|／|\/)\s*(?:\(?\s*)?(?:スペカレベル依存|ブースト依存|変動なし)\s*\)?)*$/.test(line)) continue;
   if(!mode){
-   if(/^[・･]/.test(line) || /段階|付与|回復|上昇|増加|解除|アップ|ダウン/.test(line)) mode = "pre";
+   if(/^[・･]/.test(line) || /段階|付与|回復|上昇|増加|解除|アップ|ダウン|霊力を/.test(line)) mode = "pre";
    else continue;
   }
-  const bag = mode === "pre" ? a.preEffects : a.postEffects;
-  const ok = wikiParsePrePostEffectLine(line, bag);
-  if(ok){
-   if(mode === "pre") preCount++; else postCount++;
-  }else if(/^[・･]/.test(line) || /段階|付与|回復|上昇/.test(line)){
-   unparsed++;
-  }
+  feed(line);
  }
  return { preCount, postCount, unparsed };
 }
@@ -17142,10 +17174,17 @@ function wikiIsBulletTableHeaderLine(line){
 /** 貼り付けを「1つ目の表（転生前）」「2つ目の表（転生後）」に分ける */
 function splitWikiBulletPowerTables(raw){
  const lines = String(raw||"").replace(/\r\n?/g,"\n").split("\n");
+ const full = lines.join("\n");
+ // 複数攻撃が1枚に含まれる場合は転生前後表とみなさない
+ const multiAttack = (
+  (/拡散ショット/.test(full) && /集中ショット/.test(full)) ||
+  (/必殺[「『]|スペルカード\s*[1１]/.test(full) && /夜符[「『]|スペルカード\s*[2２]/.test(full)) ||
+  (/LASTWORD|ラストワード|ラスワ/i.test(full) && /必殺[「『]|夜符[「『]|スペルカード/.test(full))
+ );
  let idx = [];
  lines.forEach((l,i)=>{ if(wikiIsBulletTableHeaderLine(l)) idx.push(i); });
- if(idx.length < 2){
-  // ヘッダー行が無い貼り付け：Pが「0」の行が2回出たら、2回目から後半（転生後）
+ if(idx.length < 2 && !multiAttack){
+  // ヘッダー行が無い貼り付け：同一攻撃内で P=0 行が2回（属性付き）だけを転生前後とみなす
   idx = [];
   lines.forEach((l,i)=>{
    const t = wikiFlattenTableLine(String(l||"").normalize("NFKC")).split(/\t+|\s+/).map(wikiNormToken).filter(Boolean);
@@ -17266,34 +17305,51 @@ function importBulletStatsOnly(attackKey, raw){
   const pb = parseBulletStatsOnly(dual.beforeText, attackKey);
   if(pb.error){ show("転生前（1つ目の表）：" + pb.error); return; }
   const pa = parseBulletStatsOnly(dual.afterText, attackKey);
-  if(pa.error){ show("転生後（2つ目の表）：" + pa.error); return; }
-  try{ if(!rebirthEnabled) setRebirthUI(true, editVariant || "before"); }catch(e){}
-  try{
-   const snap = snapshotFormToPack();
-   if(editVariant === "after") afterPack = snap; else beforePack = snap;
-  }catch(e){}
-  if(!beforePack) beforePack = emptyPack();
-  if(!afterPack) afterPack = JSON.parse(JSON.stringify(beforePack));
-  if(!beforePack.attacks) beforePack.attacks = {};
-  if(!afterPack.attacks) afterPack.attacks = {};
-  [beforePack, afterPack].forEach(pk=>{
-   if(!pk.attacks[attackKey]) pk.attacks[attackKey] = JSON.parse(JSON.stringify(attack));
-  });
-  const cb = applyBulletStatsRowsToAttackObj(beforePack.attacks[attackKey], pb.rows);
-  const ca = applyBulletStatsRowsToAttackObj(afterPack.attacks[attackKey], pa.rows);
-  // いま編集中の面（転生前／転生後）は、画面の入力欄にも反映
-  const curRows = (editVariant === "after") ? pa.rows : pb.rows;
-  applyBulletStatsRowsToAttackObj(attack, curRows);
-  curRows.forEach((row,i)=>{
-   ["power","accuracy","critical"].forEach(key=>{
-    if(row[key] === "" || row[key] == null) return;
-    const input = document.getElementById(`blt-${attackKey}-${i+1}-${key}`);
-    if(input) input.value = String(row[key]);
+  if(pa.error){
+   // 2つ目が壊れている場合は1つ目だけ通常取込
+   show("2つ目の表をスキップ：" + pa.error);
+  } else if(rebirthEnabled){
+   // 転生ONのときだけ前後両方へ。転生状態は変更しない
+   try{
+    const snap = snapshotFormToPack();
+    if(editVariant === "after") afterPack = snap; else beforePack = snap;
+   }catch(e){}
+   if(!beforePack) beforePack = emptyPack();
+   if(!afterPack) afterPack = JSON.parse(JSON.stringify(beforePack));
+   if(!beforePack.attacks) beforePack.attacks = {};
+   if(!afterPack.attacks) afterPack.attacks = {};
+   [beforePack, afterPack].forEach(pk=>{
+    if(!pk.attacks[attackKey]) pk.attacks[attackKey] = JSON.parse(JSON.stringify(attack));
    });
-  });
-  try{ clearOneAttackPaste(attackKey, "stats"); }catch(e){}
-  show(`転生前 ${cb}発・転生後 ${ca}発の数値を取り込みました。（1つ目の表→転生前、2つ目の表→転生後）` + (dual.extra ? `　※3つ目以降の表${dual.extra}件は無視しました。` : ""));
-  return;
+   const cb = applyBulletStatsRowsToAttackObj(beforePack.attacks[attackKey], pb.rows);
+   const ca = applyBulletStatsRowsToAttackObj(afterPack.attacks[attackKey], pa.rows);
+   const curRows = (editVariant === "after") ? pa.rows : pb.rows;
+   applyBulletStatsRowsToAttackObj(attack, curRows);
+   curRows.forEach((row,i)=>{
+    ["power","accuracy","critical"].forEach(key=>{
+     if(row[key] === "" || row[key] == null) return;
+     const input = document.getElementById(`blt-${attackKey}-${i+1}-${key}`);
+     if(input) input.value = String(row[key]);
+    });
+   });
+   try{ clearOneAttackPaste(attackKey, "stats"); }catch(e){}
+   show(`転生前 ${cb}発・転生後 ${ca}発を取り込みました（転生設定は変更していません）` + (dual.extra ? `　※3つ目以降の表${dual.extra}件は無視` : ""));
+   return;
+  } else {
+   // 転生OFF：1つ目の表だけ現在面へ。転生はONにしない
+   const curRows = pb.rows;
+   applyBulletStatsRowsToAttackObj(attack, curRows);
+   curRows.forEach((row,i)=>{
+    ["power","accuracy","critical"].forEach(key=>{
+     if(row[key] === "" || row[key] == null) return;
+     const input = document.getElementById(`blt-${attackKey}-${i+1}-${key}`);
+     if(input) input.value = String(row[key]);
+    });
+   });
+   try{ clearOneAttackPaste(attackKey, "stats"); }catch(e){}
+   show(`威力・命中・CRIを${curRows.length}発取り込み（2つ目の表は転生OFFのため未反映。転生ONなら前後両方に取り込めます）`);
+   return;
+  }
  }
  let sliceRaw = raw;
  try{
@@ -17959,19 +18015,7 @@ function importWikiIntoAttack(attackKey, text){
 
  // ---- 威力表が2つ：前半＝転生前、後半＝転生後 ----
  if(tableSplit.dual){
-  try{
-   if(!rebirthEnabled) setRebirthUI(true, editVariant || "before");
-  }catch(e){}
-  try{
-   const snap = snapshotFormToPack();
-   if(editVariant === "after") afterPack = snap; else beforePack = snap;
-  }catch(e){}
-  if(!beforePack) beforePack = emptyPack();
-  if(!afterPack) afterPack = JSON.parse(JSON.stringify(beforePack));
-  if(!beforePack.attacks) beforePack.attacks = {};
-  if(!afterPack.attacks) afterPack.attacks = {};
-
-  // 名称・ブースト・前後効果は共通テキストから（転生前テキスト優先）
+  /* 取込で転生を強制ONしない。転生ONのときだけ前後両方へ */
   const metaText = (tableSplit.prefixText || tableSplit.beforeText || raw);
   const metaLines = metaText.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
   let nameSet = false;
@@ -17989,19 +18033,31 @@ function importWikiIntoAttack(attackKey, text){
   const listBefore = collectWikiBulletRowsFromText(tableSplit.beforeText);
   const listAfter = collectWikiBulletRowsFromText(tableSplit.afterText);
 
-  // 現在の attackData をベースに両パックへコピーしてから威力だけ差し替え
-  const baseAtk = JSON.parse(JSON.stringify(a));
-  const beforeAtk = JSON.parse(JSON.stringify(baseAtk));
-  const afterAtk = JSON.parse(JSON.stringify(baseAtk));
-  const rb = applyWikiBulletRowsToAttack(beforeAtk, listBefore, tokMap);
-  const ra = applyWikiBulletRowsToAttack(afterAtk, listAfter, tokMap);
-  beforePack.attacks[attackKey] = beforeAtk;
-  afterPack.attacks[attackKey] = afterAtk;
+  if(rebirthEnabled){
+   try{
+    const snap = snapshotFormToPack();
+    if(editVariant === "after") afterPack = snap; else beforePack = snap;
+   }catch(e){}
+   if(!beforePack) beforePack = emptyPack();
+   if(!afterPack) afterPack = JSON.parse(JSON.stringify(beforePack));
+   if(!beforePack.attacks) beforePack.attacks = {};
+   if(!afterPack.attacks) afterPack.attacks = {};
 
-  // 編集中の面を attackData に反映
-  const curAtk = (editVariant === "after") ? afterAtk : beforeAtk;
-  Object.keys(a).forEach(k=>{ try{ delete a[k]; }catch(e){} });
-  Object.assign(a, JSON.parse(JSON.stringify(curAtk)));
+   const baseAtk = JSON.parse(JSON.stringify(a));
+   const beforeAtk = JSON.parse(JSON.stringify(baseAtk));
+   const afterAtk = JSON.parse(JSON.stringify(baseAtk));
+   applyWikiBulletRowsToAttack(beforeAtk, listBefore, tokMap);
+   applyWikiBulletRowsToAttack(afterAtk, listAfter, tokMap);
+   beforePack.attacks[attackKey] = beforeAtk;
+   afterPack.attacks[attackKey] = afterAtk;
+
+   const curAtk = (editVariant === "after") ? afterAtk : beforeAtk;
+   Object.keys(a).forEach(k=>{ try{ delete a[k]; }catch(e){} });
+   Object.assign(a, JSON.parse(JSON.stringify(curAtk)));
+  } else {
+   // 転生OFF：1つ目の表だけ現在の攻撃へ
+   applyWikiBulletRowsToAttack(a, listBefore, tokMap);
+  }
 
   const nameInp = document.querySelector(`[data-attack-name="${attackKey}"]`);
   if(nameInp && a.name) nameInp.value = a.name;
@@ -18338,8 +18394,8 @@ function wikiSliceTextForAttackKey(raw, attackKey){
  const labels = {
   spread: /拡散ショット/,
   focus: /集中ショット/,
-  spell1: /スペルカード\s*[1１]|Spell\s*Card\s*1/i,
-  spell2: /スペルカード\s*[2２]|Spell\s*Card\s*2/i,
+  spell1: /スペルカード\s*[1１]|Spell\s*Card\s*1|必殺[「『]/i,
+  spell2: /スペルカード\s*[2２]|Spell\s*Card\s*2|夜符[「『]|日符[「『]|月符[「『]/i,
   lastWord: /LASTWORD|ラストワード|ラスワ/i
  };
  const re = labels[attackKey];
