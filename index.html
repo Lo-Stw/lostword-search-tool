@@ -17351,17 +17351,35 @@ function importBulletStatsOnly(attackKey, raw){
    return;
   }
  }
- let sliceRaw = raw;
+ let parsed = null;
+ // 1) 見出しで攻撃区間を切る
+ let sliceRaw = null;
  try{
-  if(typeof sliceDenseStatsTextForAttack === "function") sliceRaw = sliceDenseStatsTextForAttack(raw, attackKey) || raw;
- }catch(e){}
- let parsed = parseBulletStatsOnly(sliceRaw, attackKey);
- if(parsed.error){
-  // スライスで失敗したら全文でも再試行
-  const parsed2 = (sliceRaw !== raw) ? parseBulletStatsOnly(raw, attackKey) : parsed;
-  if(parsed2.error){ show(parsed2.error); return; }
-  parsed = parsed2;
+  if(typeof sliceDenseStatsTextForAttack === "function") sliceRaw = sliceDenseStatsTextForAttack(raw, attackKey);
+ }catch(e){ sliceRaw = null; }
+ if(sliceRaw === ""){
+  // 見出しはあるがこの攻撃の区間が無い
+  show("この攻撃の表が見つかりません。");
+  return;
  }
+ if(sliceRaw != null){
+  parsed = parseBulletStatsOnly(sliceRaw, attackKey);
+ } else {
+  // 2) 見出し無し：弾名語幹でグループ分けし、キー順に割当
+  try{
+   const order = ["spread","focus","spell1","spell2","lastWord"];
+   const groups = (typeof groupDenseBulletStats === "function") ? groupDenseBulletStats(raw) : [];
+   const gi = order.indexOf(attackKey);
+   if(gi >= 0 && groups[gi] && groups[gi].length){
+    parsed = { rows: groups[gi].slice(0,6).map(r=>({ power:r.power, accuracy:r.accuracy, critical:r.critical })) };
+   }
+  }catch(e){}
+  if(!parsed){
+   // 3) 単一攻撃の貼り付け想定：全文
+   parsed = parseBulletStatsOnly(raw, attackKey);
+  }
+ }
+ if(parsed.error){ show(parsed.error); return; }
  if(!Array.isArray(attack.bullets)) attack.bullets = [];
  let changed = 0;
  parsed.rows.forEach((row,i)=>{
@@ -18356,7 +18374,7 @@ function importBulkBulletStatsOnly(text, keys, statusId, textId, options){
   const perStatus = document.getElementById("stats-attack-status-"+key);
   const prev = perStatus ? perStatus.textContent : "";
   try{
-   importBulletStatsOnly(key, raw);
+   importBulletStatsOnly(key, raw, { bulkKeys: keys });
   }catch(e){
    fails.push(((ATTACKS.find(x=>x[0]===key)||[key,key])[1]) + "：エラー");
    return;
@@ -18405,7 +18423,11 @@ function wikiSliceTextForAttackKey(raw, attackKey){
  for(let i=0;i<lines.length;i++){
   if(re.test(lines[i])){ start = i; break; }
  }
- if(start < 0) return text;
+ if(start < 0){
+  // 複数見出しがあるのに自分の見出しが無い → 空（全文を他攻撃に流用しない）
+  const any = Object.keys(labels).some(k=>labels[k].test(text));
+  return any ? "" : text;
+ }
  const other = Object.keys(labels).filter(k=>k!==attackKey).map(k=>labels[k]);
  let end = lines.length;
  for(let i=start+1;i<lines.length;i++){
