@@ -21897,16 +21897,27 @@ function calculateAttackDamage(stats, rows, settings = DAMAGE_BASIC){
    percent(num(o.hpPower) * (stats.hp > 0 ? probability(num(o.currentHp,stats.hp)/stats.hp) : 0));
   if(!Number.isFinite(value) || value < 0){ missing++; return {state:"missing",absent:["計算条件の範囲"]}; }
   total += value;
+  const powerUp = up("威力");
+  const atkLevelMult = damageAttackLevelMultiplier(num(o.attackLevel));
+  const criFactor = (1 + critical * (criticalMultiplier - 1));
+  const otherMult = num(b.element,1) * num(b.skillMultiplier,1)
+   * percent(b.story) * percent(b.bonus) * probability(1-num(b.reduction)/100) * num(o.random,1)
+   * percent(o.damageBonus) * probability(1-num(o.damageCut)/100)
+   * percent(num(o.hpPower) * (stats.hp > 0 ? probability(num(o.currentHp,stats.hp)/stats.hp) : 0));
   return {
    state:"ok", value, hit, critical,
    formula: {
-    count: b.count, power: b.power,
-    level: num(o.level), attackLevel: num(o.attackLevel),
+    count: b.count, power: b.power, powerUp,
+    level: num(o.level), attackLevelMult,
     atkEnemy: (adjustedAtk/enemyFinal),
-    skillScenario: !!o.skillScenario,
-    fullBreak: !!o.fullBreak,
-    attackResist, criticalMultiplier,
-    element: num(b.element,1), skillMultiplier: num(b.skillMultiplier,1)
+    hit,
+    critical, criticalMultiplier, criFactor,
+    fullBreakMult: o.fullBreak ? 4 : 1,
+    attackResist,
+    element: num(b.element,1),
+    skillMultiplier: num(b.skillMultiplier,1),
+    otherMult,
+    skillScenario: !!o.skillScenario
    }
   };
  });
@@ -22016,10 +22027,8 @@ function buildDamageIndexFormulaDetails(attack, view, affinity = "good", withKil
    level, spellCorrection,
    part,
    lines: [
-    `威力${fmt(b.power)} × 弾数${fmt(b.count,0)}`,
-    `攻撃側: ${atkLabel}${fmt(atk,0)}×4` + (b.sharp>0 ? ` + 速力${fmt(speed,0)}×4×斬裂${fmt(b.sharp,0)}%` : "") + (b.hard>0 ? ` + ${defLabel}${fmt(defense,0)}×4×硬質${fmt(b.hard,0)}%` : "") + ` = ${fmt(boostedAttack)}`,
-    `÷ 敵防御${DAMAGE_INDEX_ENEMY_DEFENSE} × フルブレイク4 × CRI期待${fmt(expectedCri,3)} × Lv${level} × 係数0.4 × 攻撃Lv補正${fmt(spellCorrection,3)} × 属性相性${fmt(affinityMultiplier,3)}`,
-    `→ 弾寄与 ${fmt(part,1)}`
+    // 数値と演算子のみ（凡例は外側）
+    `${fmt(b.count,0)} × ${fmt(b.power)} × ${fmt(boostedAttack)} ÷ ${DAMAGE_INDEX_ENEMY_DEFENSE} × 4 × ${fmt(expectedCri,3)} × ${level} × 0.4 × ${fmt(spellCorrection,3)} × ${fmt(affinityMultiplier,3)} = ${fmt(part,1)}`
    ]
   });
  }
@@ -22037,49 +22046,66 @@ function formatDamageIndexFormulaHtml(attack, view, affinity, withKiller){
  const d = buildDamageIndexFormulaDetails(attack, view, affinity, withKiller);
  if(!d) return `<div class="mini muted">計算式を表示できるデータがありません。</div>`;
  const escFn = (typeof esc === "function") ? esc : (s=>String(s??""));
- const bulletsHtml = d.bullets.map((b,i)=>`
+ const legend = "並び: 弾数 × 威力 × 調整後攻撃 ÷ 敵防御 × FB4 × CRI期待 × Lv × 0.4 × 攻撃Lv補正 × 属性相性";
+ const bulletsHtml = d.bullets.map((b)=>`
   <div style="margin:6px 0;padding:6px 8px;border:1px solid rgba(160,130,70,.2);border-radius:8px;background:rgba(255,255,255,.5);">
-   <div style="font-weight:700;font-size:12px;">${escFn(b.name)}（${escFn(b.kind)}）</div>
-   <div class="mini" style="line-height:1.5;color:#444;">${b.lines.map(x=>escFn(x)).join("<br>")}</div>
+   <div style="font-weight:700;font-size:12px;">${escFn(b.name)}</div>
+   <div class="mini" style="line-height:1.5;color:#222;font-family:ui-monospace,monospace;word-break:break-all;">${b.lines.map(x=>escFn(x)).join("<br>")}</div>
   </div>`).join("");
  return `<div class="damage-formula-box" style="margin-top:6px;font-size:12px;line-height:1.5;">
-  <div class="mini" style="color:#666;margin-bottom:4px;">【火力指数の式】${escFn(d.general)}</div>
-  <div class="mini" style="color:#888;margin-bottom:6px;">条件: ${escFn(d.conditions)} ／ このキャラ Lv${d.level}</div>
+  <div class="mini" style="color:#666;margin-bottom:4px;">${escFn(legend)}</div>
+  <div class="mini" style="color:#888;margin-bottom:6px;">Lv${d.level}</div>
   ${bulletsHtml}
-  <div style="font-weight:800;margin-top:4px;">合計 火力指数 = ${escFn(String((typeof damageDisplay==="function"?damageDisplay(d.total):d.total)))}</div>
+  <div style="font-weight:800;margin-top:4px;">合計 = ${escFn(String((typeof damageDisplay==="function"?damageDisplay(d.total):d.total)))}</div>
  </div>`;
 }
 
-/** ダメ計：弾ごとの計算式テキスト */
 function formatDamageCalcFormulaHtml(stats, rows, settings, breakdown){
  const o = Object.assign({}, (typeof DAMAGE_BASIC !== "undefined" ? DAMAGE_BASIC : {}), settings || {});
- const fmt = (n, d=2)=>{
+ const mul = (n, d=3)=>{
   if(n == null || !Number.isFinite(Number(n))) return "—";
-  return Number(n).toLocaleString("ja-JP", { maximumFractionDigits: d });
+  const x = Number(n);
+  return x.toLocaleString("ja-JP", { maximumFractionDigits: d, minimumFractionDigits: 0 });
  };
- const general = "弾ごと: 弾数×威力×威力補正 × 自機Lv × 攻撃Lv補正 × (調整後攻撃÷敵最終防御) × 命中期待 × CRI補正 × FB × 攻撃耐性 × 属性・弾種・その他補正" + (o.skillScenario ? " × シナリオ係数0.4" : "");
- let lines = [`<div class="mini" style="color:#666;margin-bottom:6px;">【ダメージ計算の式】${general}</div>`];
+ const legend = "並び: 弾数 × 威力 × 威力補正 × Lv × 攻撃Lv補正 × (攻÷敵防) × 命中 × CRI補正 × FB × 攻撃耐性 × 属性弾種その他"
+  + (o.skillScenario ? " × 0.4" : "");
+ let lines = [`<div class="mini" style="color:#666;margin-bottom:6px;">${legend}</div>`];
  const br = Array.isArray(breakdown) ? breakdown : [];
  (rows || []).forEach((b, idx)=>{
   const row = br[idx] || {};
   const name = (b && (b.name || b.bulletName)) || ("弾"+(idx+1));
   if(row.state === "missing"){
-   lines.push(`<div class="mini" style="margin:4px 0;color:#a00;">・${name}: 未計算（${(row.absent||[]).join(",")||"条件不足"}）</div>`);
+   lines.push(`<div class="mini" style="margin:4px 0;color:#a00;">・${name}: 未計算</div>`);
    return;
   }
   if(row.state === "ok" && row.value != null){
-   const hit = row.hit != null ? fmt(row.hit, 3) : "—";
-   const cri = row.critical != null ? fmt(row.critical, 3) : "—";
    const f = row.formula || {};
-   const detail = f.power != null
-    ? `弾数${fmt(f.count,0)}×威力${fmt(f.power)} × Lv${fmt(f.level,0)} × 攻撃Lv補正${fmt((typeof damageAttackLevelMultiplier==="function"?damageAttackLevelMultiplier(f.attackLevel):1),3)} × (攻/敵防)${fmt(f.atkEnemy,4)} × 命中${hit} × CRI補正込み × FB${f.fullBreak?4:1}` + (f.skillScenario ? " ×0.4" : "") + ` → ${fmt(row.value,1)}`
-    : `命中期待 ${hit} ／ CRI率 ${cri} ／ 寄与 ${fmt(row.value,1)}`;
+   let detail;
+   if(f.power != null){
+    const parts = [
+     mul(f.count, 0),
+     mul(f.power, 2),
+     mul(f.powerUp != null ? f.powerUp : 1, 3),
+     mul(f.level, 0),
+     mul(f.attackLevelMult != null ? f.attackLevelMult : 1, 3),
+     mul(f.atkEnemy, 4),
+     mul(f.hit != null ? f.hit : row.hit, 3),
+     mul(f.criFactor != null ? f.criFactor : 1, 3),
+     mul(f.fullBreakMult != null ? f.fullBreakMult : 1, 0),
+     mul(f.attackResist != null ? f.attackResist : 1, 3),
+     mul(f.otherMult != null ? f.otherMult : 1, 3)
+    ];
+    if(f.skillScenario || o.skillScenario) parts.push("0.4");
+    detail = parts.join(" × ") + " = " + mul(row.value, 1);
+   }else{
+    detail = mul(row.value, 1);
+   }
    lines.push(`<div style="margin:4px 0;padding:4px 6px;border-left:3px solid rgba(156,43,43,.45);">
     <div style="font-weight:700;">・${name}</div>
-    <div class="mini" style="color:#444;line-height:1.45;">${detail}</div>
+    <div class="mini" style="color:#222;line-height:1.5;font-family:ui-monospace,monospace;word-break:break-all;">${detail}</div>
    </div>`);
   }else if(b){
-   lines.push(`<div class="mini">・${name}: 威力${fmt(b.power)} × 弾数${fmt(b.count,0)}</div>`);
+   lines.push(`<div class="mini">・${name}: ${mul(b.count,0)} × ${mul(b.power,2)}</div>`);
   }
  });
  return `<div class="damage-formula-box" style="margin-top:8px;font-size:12px;line-height:1.5;">${lines.join("")}</div>`;
@@ -22992,8 +23018,10 @@ function openDamageCalculator(charId, attackKey, side){
   <p class="mini" style="color:#666;">※無属性バレットは弱点・耐性の対象外のため、有利／不利を選んでも等倍のままです。</p>
   <output class="stats-panel damage-index-total" aria-live="polite"></output>
   <div style="margin:8px 0 12px;padding:10px 12px;border:2px solid rgba(156,43,43,.35);border-radius:10px;background:rgba(255,248,245,.95);">
-   <div style="font-weight:800;color:#9c2b2b;margin:0 0 6px;">火力指数の計算式（このキャラ・この攻撃）</div>
-   <div data-index-formula class="mini" style="margin-top:4px;"></div>
+   <details>
+   <summary style="font-weight:800;color:#9c2b2b;cursor:pointer;">火力指数の計算式（タップで開閉）</summary>
+   <div data-index-formula class="mini" style="margin-top:8px;"></div>
+   </details>
   </div>
   <details data-skill-damage>
   <summary>手動ダメージ計算（スキル・スペカ前効果対応／早期ヒット非対応）</summary>
