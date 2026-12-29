@@ -16993,6 +16993,70 @@ function gamerchExtractRows(raw){
 
 
 // バレットの並びを保ち、読み取れた3項目だけを反映する。
+
+/** スマホWiki等のタブ無し連続貼り付けから 威力/命中/CRI を抽出
+ * 例: ハートブレイカー砲陰気3.47x1780%10% → power 3.47, acc 80, cri 10
+ */
+function extractDenseBulletStats(raw){
+ const text = String(raw || "").normalize("NFKC");
+ const rows = [];
+ // スマホWiki等で「x1780%10%」= 弾数17・命中80・CRI10 と連結される
+ // 弾数1〜2桁、命中2〜3桁（75〜100など）、CRI1〜3桁
+ const re = /(陽気|陰気)\s*(\d+(?:\.\d+)?)\s*[xX×]\s*(\d{1,2})(\d{2,3})\s*%\s*(\d{1,3})\s*%/g;
+ let m;
+ while((m = re.exec(text))){
+  const acc = Number(m[4]);
+  const cri = Number(m[5]);
+  // 命中が異常値なら弾数を1桁に再解釈（例: まれなケースの保険）
+  let count = m[3], accuracy = m[4], critical = m[5];
+  if(acc > 100 && m[3].length === 2){
+   // x1780 が x1 + 780 になった場合など → 先頭1桁を弾数に
+   const c1 = m[3].slice(0,1);
+   const rest = m[3].slice(1) + m[4];
+   if(rest.length >= 2 && rest.length <= 3 && Number(rest) <= 100){
+    count = c1; accuracy = rest;
+   }
+  }
+  if(Number(accuracy) > 100 || Number(critical) > 100) continue;
+  rows.push({
+   power: m[2],
+   accuracy: String(Number(accuracy)),
+   critical: String(Number(critical)),
+   count: String(Number(count)),
+   kind: m[1]
+  });
+  if(rows.length >= 12) break;
+ }
+ return rows;
+}
+/** 貼り付け文を攻撃キー単位にざっくり分割（一括用） */
+function sliceDenseStatsTextForAttack(raw, attackKey){
+ const text = String(raw || "");
+ const markers = [
+  { key:"spread", re: /拡散ショット/ },
+  { key:"focus", re: /集中ショット/ },
+  { key:"spell1", re: /(?:スペルカード\s*[1１]|必殺[「『]|符カード[1１])/ },
+  { key:"spell2", re: /(?:スペルカード\s*[2２]|夜符[「『]|符カード[2２])/ },
+  { key:"lastWord", re: /(?:LASTWORD|ラストワード|ラスワ)/i }
+ ];
+ const hits = [];
+ markers.forEach(mk=>{
+  const m = text.match(mk.re);
+  if(m && m.index != null) hits.push({ key: mk.key, at: m.index });
+ });
+ hits.sort((a,b)=>a.at-b.at);
+ if(!hits.length) return text;
+ const mine = hits.filter(h=>h.key === attackKey);
+ if(!mine.length){
+  // マーカー無し or 該当なし → 全文（単一攻撃貼り付け）
+  return text;
+ }
+ const start = mine[0].at;
+ const next = hits.find(h=>h.at > start && h.key !== attackKey);
+ const end = next ? next.at : text.length;
+ return text.slice(start, end);
+}
+
 function parseBulletStatsOnly(raw, attackKey){
  const text = String(raw || "").replace(/\r\n?/g,"\n").trim();
  if(!text) return { error:"テキストを入力してください。" };
@@ -17035,22 +17099,37 @@ function parseBulletStatsOnly(raw, attackKey){
   if(wikiRows.length){
    rows = wikiRows;
   }else{
-   for(const line of lines){
-    if(/^(?:威力\s*[/,\t]\s*命中(?:率)?\s*[/,\t]\s*CRI(?:率)?)$/i.test(line)) continue;
-    const cells = line.split(/\s*[/,\t]\s*/);
-    const number = /^(?:\d+(?:\.\d+)?%?|-)$/;
-    if(cells.length === 3 && cells.every(c=>number.test(c))){
-     rows.push(Object.fromEntries(fields.map((key,i)=>[key,cells[i] === "-" ? "" : cells[i].replace(/%$/, "")])));
-     continue;
+   // タブ無し連続貼り付け（スマホWikiなど）: 陰気3.47x1780%10%
+   const dense = (typeof extractDenseBulletStats === "function") ? extractDenseBulletStats(text) : [];
+   if(dense.length){
+    rows = dense.map(r=>({ power:r.power, accuracy:r.accuracy, critical:r.critical }));
+   }else{
+    for(const line of lines){
+     if(/^(?:威力\s*[/,\t]\s*命中(?:率)?\s*[/,\t]\s*CRI(?:率)?)$/i.test(line)) continue;
+     const denseLine = (typeof extractDenseBulletStats === "function") ? extractDenseBulletStats(line) : [];
+     if(denseLine.length){
+      denseLine.forEach(r=> rows.push({ power:r.power, accuracy:r.accuracy, critical:r.critical }));
+      continue;
+     }
+     const cells = line.split(/\s*[/,\t]\s*/);
+     const number = /^(?:\d+(?:\.\d+)?%?|-)$/;
+     if(cells.length === 3 && cells.every(c=>number.test(c))){
+      rows.push(Object.fromEntries(fields.map((key,i)=>[key,cells[i] === "-" ? "" : cells[i].replace(/%$/, "")])));
+      continue;
+     }
+     const labeled = gamerchParseBulletStats(line);
+     const rest = line.replace(/(?:威力|命中(?:率)?|CRI(?:率|確率)?|クリティカル(?:率|確率)?)\s*[:：]?\s*\d+(?:\.\d+)?%?/gi, "").replace(/[\s/,;]+/g, "");
+     if(!rest && fields.some(key=>labeled[key] !== "")){ rows.push(labeled); continue; }
+     return {error:"行を判別できません。Wiki表、または 陰気3.47x1780%10% のような形式、または 威力 / 命中 / CRI を貼ってください。"};
     }
-    const labeled = gamerchParseBulletStats(line);
-    const rest = line.replace(/(?:威力|命中(?:率)?|CRI(?:率|確率)?|クリティカル(?:率|確率)?)\s*[:：]?\s*\d+(?:\.\d+)?%?/gi, "").replace(/[\s/,;]+/g, "");
-    if(!rest && fields.some(key=>labeled[key] !== "")){ rows.push(labeled); continue; }
-    return {error:"行を判別できません。1行に威力 / 命中 / CRIの順で入力し、空欄は - にしてください。"};
    }
   }
  }
- if(rows.length>6) return {error:"バレットは6発までです。この攻撃の表だけを貼り付けてください。"};
+ if(rows.length>12) return {error:"バレット行が多すぎます（"+rows.length+"行）。この攻撃の表だけを貼り付けてください。"};
+ if(rows.length>6){
+  rows = rows.slice(0, 6);
+ }
+
  if(!rows.length || !rows.some(row=>fields.some(key=>row[key] !== "" && row[key] != null))) return {error:"威力・命中・CRIの数値が見つかりませんでした。"};
  return {rows};
 }
@@ -17216,8 +17295,17 @@ function importBulletStatsOnly(attackKey, raw){
   show(`転生前 ${cb}発・転生後 ${ca}発の数値を取り込みました。（1つ目の表→転生前、2つ目の表→転生後）` + (dual.extra ? `　※3つ目以降の表${dual.extra}件は無視しました。` : ""));
   return;
  }
- const parsed = parseBulletStatsOnly(raw,attackKey);
- if(parsed.error){ show(parsed.error); return; }
+ let sliceRaw = raw;
+ try{
+  if(typeof sliceDenseStatsTextForAttack === "function") sliceRaw = sliceDenseStatsTextForAttack(raw, attackKey) || raw;
+ }catch(e){}
+ let parsed = parseBulletStatsOnly(sliceRaw, attackKey);
+ if(parsed.error){
+  // スライスで失敗したら全文でも再試行
+  const parsed2 = (sliceRaw !== raw) ? parseBulletStatsOnly(raw, attackKey) : parsed;
+  if(parsed2.error){ show(parsed2.error); return; }
+  parsed = parsed2;
+ }
  if(!Array.isArray(attack.bullets)) attack.bullets = [];
  let changed = 0;
  parsed.rows.forEach((row,i)=>{
