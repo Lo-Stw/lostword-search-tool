@@ -3974,10 +3974,10 @@ details.spell-effect-acc .spell-effect-body{margin-top:6px}
   </div>
   <div class="char-extra-wiki" style="padding:10px;border:1px dashed #8ab4d4;border-radius:10px;background:rgba(240,247,255,.85);">
    <div class="mini" style="font-weight:700;margin-bottom:6px;color:#0056b3;">スペカ三種（スペカ1・2・LASTWORD）</div>
-   <div class="mini" style="margin-bottom:6px;color:#666;line-height:1.45;">スペカ1／2／LASTWORDのWiki／Gamerch表を貼り付け。<b>威力・命中・CRIのみ</b>取り込みます（名前・属性・特殊弾は変えません）。</div>
+   <div class="mini" style="margin-bottom:6px;color:#666;line-height:1.45;">スペカ1／2／LASTWORDのWiki／Gamerch文を貼り付け。<b>威力・命中・CRI</b>と<b>攻撃前・攻撃後効果</b>を取り込みます（弾名・属性・特殊弾は変えません）。</div>
    <textarea id="bulkSpellsPaste" class="input" rows="10" style="width:100%;border-radius:10px;font-size:12px;line-height:1.45;resize:vertical;" placeholder="スペルカード1 / スペルカード2 / LASTWORD"></textarea>
    <div class="row" style="gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap;">
-    <button type="button" class="btn-sm" id="bulkSpellsImportBtn" style="font-weight:700;">スペカの威力・命中・CRIを一括取込</button>
+    <button type="button" class="btn-sm" id="bulkSpellsImportBtn" style="font-weight:700;">スペカを一括取込（数値＋攻撃前後）</button>
     <span class="mini" id="bulkSpellsImportStatus" style="color:#666;"></span>
    </div>
   </div>
@@ -16034,7 +16034,7 @@ function wikiParsePrePostEffectLine(line, bag){
    return true;
   }
  }
- // つよさ上昇・低下（発生率n%で追加効果+1 を bonusPct に）
+ // つよさ上昇・低下（陰防+命中 など複数ステも分割）
  {
   const m = s.match(/(自身|味方全体|相手単体|相手全体|対象)の([^\sを]+?)を\s*((?:[nNｎＮ]|[？?]+|\d+(?:\.\d+)?)(?:\s*[~～〜\-－]\s*\d+(?:\.\d+)?)?)\s*段階\s*(アップ|ダウン|上昇|低下)/);
   if(m){
@@ -16042,7 +16042,12 @@ function wikiParsePrePostEffectLine(line, bag){
    let dir = /ダウン|低下/.test(m[4]) ? "ダウン" : "アップ";
    const stages = wikiTakeMaxRange(m[3]) || m[3];
    const tm = s.match(/[（(]\s*(\d+)\s*[TtＴｔ]\s*[）)]/) || s.match(/(\d+)\s*[TtＴｔ](?![A-Za-z一-龥])/);
-   bag.ranks.push({ target:tgt, stat:m[2], dir, stages, turns: tm?tm[1]:"", bonusPct: wikiParseBonusPct(s) });
+   const turns = tm ? tm[1] : "";
+   const bonusPct = wikiParseBonusPct(s);
+   const stats = String(m[2]).split(/[+＋･・/／、,]+/).map(x=>x.trim()).filter(Boolean);
+   (stats.length ? stats : [m[2]]).forEach(stat=>{
+    bag.ranks.push({ target:tgt, stat, dir, stages, turns, bonusPct });
+   });
    return true;
   }
  }
@@ -17511,13 +17516,18 @@ function normalizeGamerchSkillTraitText(raw){
  s = s.replace(/％/g, "%").replace(/．/g, ".");
  // CT:4 → （再使用ターン数4）
  s = s.replace(/CT\s*[：:]\s*(\d+)/gi, "（再使用ターン数$1）");
+ // 表コピー: 能力\t名称 / スキル\t名称 / 特性\t名称 → 見出しと本文に分割
+ s = s.replace(/^能力\s*[：:\t]+(.+)$/gm, "能力\n$1");
+ s = s.replace(/^スキル\s*(?:[1-4]\s*)?[：:\t]+(.+)$/gm, "スキル\n$1");
+ s = s.replace(/^特性\s*(?:[1-3]\s*)?[：:\t]+(.+)$/gm, "特性\n$1");
  // 連結された スキルN / 特性N を改行で分割
  s = s.replace(/(スキル\s*[1-4])/g, "\n$1");
  s = s.replace(/(特性\s*[1-3])/g, "\n$1");
- // タブをスペースに
- s = s.replace(/\t+/g, "\t");
+ // 残ったタブはスペース
+ s = s.replace(/\t+/g, " ");
  return s.trim();
 }
+
 function isWikiSkillEffectLine(line){
  const t = String(line || "").trim();
  if(!t) return false;
@@ -17626,19 +17636,21 @@ function importWikiIntoSkills(text){
    const cd = line.match(CD_RE); if(cur && cd) cur[mode === "pre" ? "cooldown" : mode+"Cd"] = cd[1];
    continue;
   }
-  // Gamerch: スキル1\t超法則的すぎる弓
+  // Gamerch: スキル1\t名前 / スキル\t名前（番号なし）
   {
-   const sm = line.match(/^スキル\s*([1-4])\s*[：:．.\t\s]+(.+)$/i);
+   const sm = line.match(/^スキル\s*(?:([1-4])\s*)?[：:．.\t\s]+(.+)$/i);
    if(sm){
     flush();
     const name = sm[2].replace(CD_RE,"").trim();
     const cd = line.match(CD_RE);
     if(name){
-     cur={name,cooldown:cd?cd[1]:"",preEffects:[],levelEffects:[],kaiEffects:[],levelPresent:false,kaiPresent:false,levelCd:"",kaiCd:"",slot:Number(sm[1])};
+     cur={name,cooldown:cd?cd[1]:"",preEffects:[],levelEffects:[],kaiEffects:[],levelPresent:false,kaiPresent:false,levelCd:"",kaiCd:"",slot:sm[1]?Number(sm[1]):undefined};
     }
     continue;
    }
   }
+  // 行頭の「スキル」「特性」「能力」だけの見出しは無視
+  if(/^(?:スキル|特性|能力)(?:\s*[1-4])?\s*$/i.test(line)) continue;
   // 効果行（・無しの Gamerch 形式）
   if(cur && typeof isWikiSkillEffectLine === "function" && isWikiSkillEffectLine(line)){
    addEffect(line);
@@ -18179,13 +18191,15 @@ function bindPerAttackWikiImport(){
 
 /** ショット二種（拡散・集中）一括取込 */
 /** ショット／スペカ一括：威力・命中・CRIのみ取り込み */
-function importBulkBulletStatsOnly(text, keys, statusId, textId){
+function importBulkBulletStatsOnly(text, keys, statusId, textId, options){
+ const opts = options || {};
+ const quiet = !!opts.quiet;
  const raw = String(text || "").trim();
  const st = statusId ? document.getElementById(statusId) : null;
  const show = (msg)=>{ if(st) st.textContent = msg; };
  if(!raw){
   show("テキストが空です。");
-  alert("テキストが空です。");
+  if(!quiet) alert("テキストが空です。");
   return { ok:false, summary:[] };
  }
  const notes = [];
@@ -18218,20 +18232,113 @@ function importBulkBulletStatsOnly(text, keys, statusId, textId){
  if(notes.length){
   const summary = notes.join(" ／ ");
   show(summary);
-  alert("威力・命中・CRIのみ取り込みました\n" + notes.join("\n"));
+  if(!quiet) alert("威力・命中・CRIのみ取り込みました\n" + notes.join("\n"));
   return { ok:true, summary:notes };
  }
  const failMsg = fails.length ? fails.join(" ／ ") : "数値を検出できませんでした。";
  show(failMsg);
- alert(failMsg);
+ if(!quiet) alert(failMsg);
  return { ok:false, summary:fails };
 }
 function importBulkShots(text){
  return importBulkBulletStatsOnly(text, ["spread", "focus"], "bulkShotsImportStatus", "bulkShotsPaste");
 }
 /** スペカ三種（スペカ1・2・LASTWORD）一括取込（威力・命中・CRIのみ） */
+
+function wikiSliceTextForAttackKey(raw, attackKey){
+ const text = String(raw||"").replace(/\r\n?/g, "\n");
+ const labels = {
+  spread: /拡散ショット/,
+  focus: /集中ショット/,
+  spell1: /スペルカード\s*[1１]|Spell\s*Card\s*1/i,
+  spell2: /スペルカード\s*[2２]|Spell\s*Card\s*2/i,
+  lastWord: /LASTWORD|ラストワード|ラスワ/i
+ };
+ const re = labels[attackKey];
+ if(!re) return text;
+ const lines = text.split("\n");
+ let start = -1;
+ for(let i=0;i<lines.length;i++){
+  if(re.test(lines[i])){ start = i; break; }
+ }
+ if(start < 0) return text;
+ const other = Object.keys(labels).filter(k=>k!==attackKey).map(k=>labels[k]);
+ let end = lines.length;
+ for(let i=start+1;i<lines.length;i++){
+  if(other.some(r=>r.test(lines[i]))){ end = i; break; }
+ }
+ return lines.slice(start, end).join("\n");
+}
 function importBulkSpells(text){
- return importBulkBulletStatsOnly(text, ["spell1", "spell2", "lastWord"], "bulkSpellsImportStatus", "bulkSpellsPaste");
+ const raw = String(text || "").trim();
+ const st = document.getElementById("bulkSpellsImportStatus");
+ const show = (msg)=>{ if(st) st.textContent = msg; };
+ if(!raw){
+  show("テキストが空です。");
+  alert("テキストが空です。");
+  return { ok:false };
+ }
+ // 1) 威力・命中・CRI
+ const statsRes = importBulkBulletStatsOnly(raw, ["spell1", "spell2", "lastWord"], "bulkSpellsImportStatus", null, { quiet:true });
+ // 2) 攻撃前・攻撃後効果
+ const effectNotes = [];
+ ["spell1", "spell2", "lastWord"].forEach(key=>{
+  const attack = attackData[key];
+  if(!attack || attack.range === "補助") return;
+  let slice = raw;
+  try{
+   if(typeof gamerchSliceForKey === "function"){
+    const s = gamerchSliceForKey(raw, key);
+    if(s && String(s).trim()) slice = s;
+   }
+  }catch(e){}
+  // Wiki見出し分割（スペルカード1 / LASTWORD など）
+  try{
+   if(typeof wikiSliceTextForAttackKey === "function"){
+    const s2 = wikiSliceTextForAttackKey(raw, key);
+    if(s2 && String(s2).trim().length > 20) slice = s2;
+   }
+  }catch(e){}
+  let r = { preCount:0, postCount:0 };
+  try{
+   r = wikiImportPrePostEffects(attack, slice, { merge:false }) || r;
+  }catch(e){}
+  try{
+   if(typeof migrateRank2FromEffectBags === "function") migrateRank2FromEffectBags(attack);
+  }catch(e){}
+  try{
+   const pack = (typeof activeCharExtraPack !== "undefined" && activeCharExtraPack) || (typeof beforePack !== "undefined" && beforePack);
+   if(pack){
+    if(!pack.attacks) pack.attacks = {};
+    pack.attacks[key] = attack;
+   }
+  }catch(e){}
+  try{ if(typeof refreshAttackEditorAfterImport === "function") refreshAttackEditorAfterImport(key); }catch(e){}
+  const label = (ATTACKS.find(x=>x[0]===key)||[key,key])[1];
+  if((r.preCount||0) + (r.postCount||0) > 0){
+   effectNotes.push(label + "：攻撃前" + (r.preCount||0) + "・攻撃後" + (r.postCount||0));
+  }
+ });
+ try{
+  const ta = document.getElementById("bulkSpellsPaste");
+  if(ta) ta.value = "";
+ }catch(e){}
+ const parts = [];
+ if(statsRes && statsRes.ok && statsRes.summary && statsRes.summary.length){
+  parts.push("【数値】" + statsRes.summary.join(" ／ "));
+ }else if(statsRes && statsRes.summary && statsRes.summary.length){
+  parts.push("【数値】" + statsRes.summary.join(" ／ "));
+ }
+ if(effectNotes.length) parts.push("【攻撃前後】" + effectNotes.join(" ／ "));
+ if(!parts.length){
+  show("数値・攻撃前後効果を検出できませんでした。");
+  alert("数値・攻撃前後効果を検出できませんでした。");
+  return { ok:false };
+ }
+ const msg = parts.join("\n");
+ show(parts.join(" ／ "));
+ alert("スペカ一括取込完了\n" + parts.join("\n"));
+ return { ok:true, stats:statsRes, effects:effectNotes };
 }
 /** スキル・特性・能力を1ペーストで取り込み */
 function importBulkSkillTraitAbility(text){
@@ -18247,25 +18354,25 @@ function importBulkSkillTraitAbility(text){
  const buf = { skill: [], trait: [], ability: [] };
  for(const line of lines){
   const t = String(line || "").trim();
-  if(/^能力名?\s*[：:：]?/i.test(t) || /^能力\s*[：:]/.test(t) || /^「?.+程度の能力」?$/.test(t) && /能力/.test(t)){
-   // 能力名だけの行 or 能力見出し
-   if(/^(能力|能力名)\s*$/i.test(t) || /^能力\s*[：:]/.test(t)){ mode = "ability"; continue; }
-   if(/程度の能力/.test(t)){ mode = "ability"; buf.ability.push(t); continue; }
-  }
-  if(/^特性\s*[1-3]?/i.test(t) && !/^特性名/.test(t)){
+  // 能力見出し / 能力名行
+  if(/^(能力|能力名)\s*$/i.test(t) || /^能力\s*[：:	]/.test(t)){ mode = "ability"; continue; }
+  if(/程度の能力/.test(t) || (/^「/.test(t) && /能力/.test(t))){ mode = "ability"; buf.ability.push(t); continue; }
+  // 特性見出し
+  if(/^(特性|特性名)\s*$/i.test(t)){ mode = "trait"; continue; }
+  if(/^特性\s*[1-3]?(?:\s|$|[：:	])/i.test(t) && !/^特性名/.test(t)){
    mode = "trait";
-   buf.trait.push(t);
+   // 「特性」だけの行は捨て、名前付きは残す
+   if(!/^特性\s*[1-3]?\s*$/i.test(t)) buf.trait.push(t.replace(/^特性\s*[1-3]?\s*[：:	]*/i, "").trim() || t);
    continue;
   }
-  if(/^スキル\s*[1-4]?/i.test(t) || /^スキル名/.test(t)){
+  // スキル見出し
+  if(/^(スキル|スキル名)\s*$/i.test(t)){ mode = "skill"; continue; }
+  if(/^スキル\s*[1-4]?(?:\s|$|[：:	])/i.test(t) || /^スキル名/.test(t)){
    mode = "skill";
-   if(!/^スキル名\s*$/.test(t)) buf.skill.push(t);
+   if(/^スキル名\s*$/i.test(t) || /^スキル\s*[1-4]?\s*$/i.test(t)) continue;
+   buf.skill.push(t.replace(/^スキル\s*[1-4]?\s*[：:	]*/i, "").trim() || t);
    continue;
   }
-  // 能力っぽい単独見出し
-  if(/^能力\s*$/.test(t)){ mode = "ability"; continue; }
-  if(/^特性\s*$/.test(t)){ mode = "trait"; continue; }
-  if(/^スキル\s*$/.test(t)){ mode = "skill"; continue; }
   buf[mode].push(line);
  }
  sections.skill = buf.skill.join("\n").trim();
@@ -26691,6 +26798,7 @@ function normalizeTraitTrigger(raw){
  if(/攻撃された後|被弾後/.test(t)) return "攻撃された後";
  if(/攻撃された|被弾|ダメージを受け/.test(t)) return "攻撃された時";
  if(/ターン開始/.test(t)) return "ターン開始時";
+ if(/Wave\s*開始|ウェーブ開始|wave開始/i.test(t)) return "Wave開始時";
  return t;
 }
 function wikiTraitNorm(str){
@@ -26879,10 +26987,11 @@ function importWikiIntoTraits(text, opts){
    if(!wikiParseTraitEffectLine(after.line, afterTraits.at(-1))) unparsed++;
    continue;
   }
-  const name = wikiTraitNorm(line);
+  let name = wikiTraitNorm(line);
   if(!name) continue;
   if(/^(特性|特性名|特技|性能|効果|発動条件)$/.test(name)) continue;
-  if(/^特性\s*[1-3]/i.test(name)) continue;
+  name = name.replace(/^特性\s*[1-3]?\s*[：:	]*/i, "").trim() || name;
+  if(/^特性\s*[1-3]?$/i.test(name)) continue;
   traits.push({ ...createEmptyTrait(), name });
   afterTraits.push({ ...createEmptyTrait(), name });
  }
