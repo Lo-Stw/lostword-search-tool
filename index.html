@@ -21971,7 +21971,7 @@ function calculateAttackDamage(stats, rows, settings = DAMAGE_BASIC){
    state:"ok", value, hit, critical,
    formula: {
     count: b.count, power: b.power, powerUp,
-    level: num(o.level), attackLevelMult,
+    level: num(o.level), attackLevelMult: atkLevelMult,
     atkEnemy: (adjustedAtk/enemyFinal),
     hit,
     critical, criticalMultiplier, criFactor,
