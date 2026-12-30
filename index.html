@@ -21972,7 +21972,12 @@ function calculateAttackDamage(stats, rows, settings = DAMAGE_BASIC){
    formula: {
     count: b.count, power: b.power, powerUp,
     level: num(o.level), attackLevelMult: atkLevelMult,
-    atkEnemy: (adjustedAtk/enemyFinal),
+    // 攻撃側内訳
+    attackStat, addedDefense, addedSpeed, adjustedAtk,
+    sharpPct: b.sharp, hardPct: b.hard,
+    speed: speed, defStat: def, atkBase: atk,
+    kind: b.kind,
+    enemyFinal, atkEnemy: (adjustedAtk/enemyFinal),
     hit,
     critical, criticalMultiplier, criFactor,
     fullBreakMult: o.fullBreak ? 4 : 1,
@@ -22094,7 +22099,15 @@ function buildDamageIndexFormulaDetails(attack, view, affinity = "good", withKil
    level, spellCorrection,
    part,
    lines: [
-    `${fmt(b.count,0)} × ${fmt(b.power)} × ${fmt(boostedAttack)} ÷ ${DAMAGE_INDEX_ENEMY_DEFENSE} × 4 × ${fmt(expectedCri,3)} × ${level} × 0.4 × ${fmt(spellCorrection,3)} × ${fmt(affinityMultiplier,3)} = ${fmt(part,1)}`
+    `基礎攻撃 = ${atkLabel}${fmt(atk,0)}×4 = ${fmt(atk*4, 1)}`,
+    b.hard > 0
+     ? `硬質弾 ${fmt(b.hard,0)}% × ${defLabel}${fmt(defense,0)}×4 = 上乗せ ${fmt(hardAdd, 1)}`
+     : `硬質弾 = なし`,
+    b.sharp > 0
+     ? `斬裂弾 ${fmt(b.sharp,0)}% × 速力${fmt(speed,0)}×4 = 上乗せ ${fmt(sharpAdd, 1)}`
+     : `斬裂弾 = なし`,
+    `調整後攻撃 = ${fmt(atk*4,1)} + ${fmt(hardAdd,1)} + ${fmt(sharpAdd,1)} = ${fmt(boostedAttack,1)}`,
+    `${fmt(b.count,0)} × ${fmt(b.power)} × ${fmt(boostedAttack)} ÷ ${DAMAGE_INDEX_ENEMY_DEFENSE} × 4 × CRI${fmt(expectedCri,3)} × Lv${level} × 0.4 × 攻撃Lv${fmt(spellCorrection,3)} × 属性${fmt(affinityMultiplier,3)} = ${fmt(part,1)}`
    ]
   });
  }
@@ -22146,9 +22159,7 @@ function formatDamageCalcFormulaHtml(stats, rows, settings, breakdown){
    if(n == null || !Number.isFinite(Number(n))) return "—";
    return Number(n).toLocaleString("ja-JP", { maximumFractionDigits: d, minimumFractionDigits: 0 });
   };
-  const legend = "並び: 弾数 × 威力 × 威力補正 × Lv × 攻撃Lv補正 × (攻÷敵防) × 命中 × CRI補正 × FB × 攻撃耐性 × 属性強化・蓄力などの名称付き補正"
-   + (o.skillScenario ? " × 0.4" : "");
-  let lines = [`<div class="mini" style="color:#666;margin-bottom:6px;">${legend}</div>`];
+  let lines = [`<div class="mini" style="color:#666;margin-bottom:6px;">各弾ごとに途中式→結果を表示。斬裂・硬質は攻撃力上乗せとして分けて出します。</div>`];
   const br = Array.isArray(breakdown) ? breakdown : [];
   (rows || []).forEach(function(b, idx){
    const row = br[idx] || {};
@@ -22159,41 +22170,66 @@ function formatDamageCalcFormulaHtml(stats, rows, settings, breakdown){
    }
    if(row.state === "ok" && row.value != null){
     const f = row.formula || {};
-    let detail;
-    if(f.power != null){
-     const parts = [
-      mul(f.count, 0),
-      mul(f.power, 2),
-      mul(f.powerUp != null ? f.powerUp : 1, 3),
-      mul(f.level, 0),
-      mul(f.attackLevelMult != null ? f.attackLevelMult : 1, 3),
-      mul(f.atkEnemy, 4),
-      mul(f.hit != null ? f.hit : row.hit, 3),
-      mul(f.criFactor != null ? f.criFactor : 1, 3),
-      mul(f.fullBreakMult != null ? f.fullBreakMult : 1, 0),
-      mul(f.attackResist != null ? f.attackResist : 1, 3)
-     ];
-     // その他補正：火力要素の名称付き（陽攻の蓄力・属性強化など）
-     const op = Array.isArray(f.otherParts) ? f.otherParts : [];
-     if(op.length){
-      op.forEach(p=>{
-       if(!p || p.value == null) return;
-       parts.push(String(p.name || "補正") + mul(p.value, 3));
-      });
-     }else if(f.otherMult != null && Math.abs(Number(f.otherMult)-1) > 1e-9){
-      parts.push("その他補正" + mul(f.otherMult, 3));
-     }
-     if(f.skillScenario || o.skillScenario) parts.push("0.4");
-     detail = parts.join(" × ") + " = " + mul(row.value, 1);
-    }else{
-     detail = mul(row.value, 1);
+    const steps = [];
+    // 1. 基礎攻撃
+    if(f.attackStat != null){
+     steps.push(`基礎攻撃 = ${mul(f.attackStat, 2)}`);
     }
-    lines.push(`<div style="margin:4px 0;padding:4px 6px;border-left:3px solid rgba(156,43,43,.45);">
-    <div style="font-weight:700;">・${name}</div>
-    <div class="mini" style="color:#222;line-height:1.5;font-family:ui-monospace,monospace;word-break:break-all;">${detail}</div>
+    // 2. 硬質
+    if(f.hardPct != null && Number(f.hardPct) > 0){
+     steps.push(`硬質弾 ${mul(f.hardPct, 0)}% × 防${mul(f.defStat, 0)}（Rank等込み） = 上乗せ ${mul(f.addedDefense, 2)}`);
+    }else{
+     steps.push(`硬質弾 = なし（上乗せ 0）`);
+    }
+    // 3. 斬裂
+    if(f.sharpPct != null && Number(f.sharpPct) > 0){
+     steps.push(`斬裂弾 ${mul(f.sharpPct, 0)}% × 速力${mul(f.speed, 0)}（Rank等込み） = 上乗せ ${mul(f.addedSpeed, 2)}`);
+    }else{
+     steps.push(`斬裂弾 = なし（上乗せ 0）`);
+    }
+    // 4. 調整後攻撃
+    if(f.adjustedAtk != null){
+     steps.push(`調整後攻撃 = 基礎${mul(f.attackStat, 2)} + 硬質${mul(f.addedDefense, 2)} + 斬裂${mul(f.addedSpeed, 2)} = ${mul(f.adjustedAtk, 2)}`);
+    }
+    // 5. 攻÷敵防
+    if(f.enemyFinal != null && f.atkEnemy != null){
+     steps.push(`攻÷敵防 = ${mul(f.adjustedAtk, 2)} ÷ ${mul(f.enemyFinal, 2)} = ${mul(f.atkEnemy, 4)}`);
+    }
+    // 6. 本体の積
+    const mainParts = [
+     ["弾数", f.count, 0],
+     ["威力", f.power, 2],
+     ["威力補正", f.powerUp != null ? f.powerUp : 1, 3],
+     ["Lv", f.level, 0],
+     ["攻撃Lv補正", f.attackLevelMult != null ? f.attackLevelMult : 1, 3],
+     ["攻÷敵防", f.atkEnemy, 4],
+     ["命中", f.hit != null ? f.hit : row.hit, 3],
+     ["CRI補正", f.criFactor != null ? f.criFactor : 1, 3],
+     ["FB", f.fullBreakMult != null ? f.fullBreakMult : 1, 0],
+     ["攻撃耐性", f.attackResist != null ? f.attackResist : 1, 3]
+    ];
+    const mainStr = mainParts.map(function(p){ return p[0] + mul(p[1], p[2]); }).join(" × ");
+    steps.push(`基本積 = ${mainStr}`);
+    // 7. その他（名称付き）
+    const op = Array.isArray(f.otherParts) ? f.otherParts : [];
+    if(op.length){
+     steps.push("その他 = " + op.map(function(p){
+      return String(p.name || "補正") + mul(p.value, 3);
+     }).join(" × "));
+    }
+    if(f.skillScenario || o.skillScenario){
+     steps.push("シナリオ係数 = 0.4");
+    }
+    steps.push(`最終 = ${mul(row.value, 1)}`);
+    const stepsHtml = steps.map(function(s, i){
+     return `<div class="mini" style="color:#333;line-height:1.45;font-family:ui-monospace,monospace;word-break:break-all;">${i+1}. ${s}</div>`;
+    }).join("");
+    lines.push(`<div style="margin:6px 0;padding:6px 8px;border-left:3px solid rgba(156,43,43,.45);">
+    <div style="font-weight:700;margin-bottom:4px;">・${name}</div>
+    ${stepsHtml}
    </div>`);
    }else if(b){
-    lines.push(`<div class="mini">・${name}: ${mul(b.count,0)} × ${mul(b.power,2)}</div>`);
+    lines.push(`<div class="mini">・${name}: 弾数${mul(b.count,0)} × 威力${mul(b.power,2)}</div>`);
    }
   });
   return `<div class="damage-formula-box" style="margin-top:8px;font-size:12px;line-height:1.5;">${lines.join("")}</div>`;
