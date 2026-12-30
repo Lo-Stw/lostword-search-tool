@@ -21685,10 +21685,43 @@ function stripSpecialConflictUnit(activeMap, unit){
   const element = (manualAffinity && !weakness.has(b.attr) && b.element != null)
    ? b.element
    : damageAffinityMultiplier(affinity, ability, b.attr);
+  // 計算式表示用：その他補正の内訳名
+  const formulaOtherParts = [];
+  const pushPart = (name, mult)=>{
+   const m = Number(mult);
+   if(!name || !Number.isFinite(m) || Math.abs(m - 1) < 1e-9) return;
+   formulaOtherParts.push({ name: String(name), value: m });
+  };
+  if(!isNeutralAttr(b.attr) && affinity === "good") pushPart("有利属性", element);
+  else if(!isNeutralAttr(b.attr) && affinity === "bad") pushPart("不利属性", element);
+  else if(Math.abs(Number(element)-1) > 1e-9) pushPart("属性相性", element);
+  if(attr) pushPart((b.attr ? b.attr+"の" : "") + "属性強化", 1 + attr/100);
+  if(type) pushPart((b.bulletType ? b.bulletType+"の" : "") + "弾強化", 1 + type/100);
+  // 蓄力は要因ごとに名称（陽攻の蓄力 など）
+  const chiku = [...factors].filter(([k,n])=>String(k).startsWith("蓄力:") && n);
+  if(chiku.length && accumulated){
+   const labels = chiku.map(([k,n])=>{
+    const stat = String(k).slice(3);
+    return stat + "の蓄力" + (damageCleanNumber(n) != null ? damageCleanNumber(n) + "%" : "");
+   });
+   // effectsSynced時はダメージ補正側に入るが、表示用に内訳名を残す（倍率はここでも示す）
+   pushPart(labels.join("+"), 1 + accumulated/100);
+  }else if(accumulated){
+   pushPart("蓄力", 1 + accumulated/100);
+  }
+  if(!context.effectsSynced){
+   const dmgM = multiplier("ダメージ");
+   pushPart("ダメージアップ", dmgM);
+  }else{
+   // 同期時はステ加算済み。表示用にダメージアップ名だけ
+   const dmgM = multiplier("ダメージ");
+   if(Math.abs(dmgM-1)>1e-9) pushPart("ダメージアップ", dmgM);
+  }
   return {...b, element, _resolvedAffinity: affinity,
    story:context.manual ? ((1+((b.storyAttr || 0)+attr)/100)*(1+((b.storyType || 0)+type)/100)-1)*100 : b.story,
    bonus:context.manual ? b.bonus : attr+type,
-   skillMultiplier: context.effectsSynced ? 1 : multiplier("ダメージ")*(1+accumulated/100)};
+   skillMultiplier: context.effectsSynced ? 1 : multiplier("ダメージ")*(1+accumulated/100),
+   formulaOtherParts};
  });
  return {...calculateAttackDamage(stats,configured,options),unsupported:[...missing],conversionNotes,boostGrazeNotes,hasPre:!!preEffects?.registered || Object.keys(preSpecials).length>0,
   appliedRanks, appliedBonuses, appliedStatsDelta, appliedAbnormals, permanent, appliedBreakdown,
@@ -21904,6 +21937,36 @@ function calculateAttackDamage(stats, rows, settings = DAMAGE_BASIC){
    * percent(b.story) * percent(b.bonus) * probability(1-num(b.reduction)/100) * num(o.random,1)
    * percent(o.damageBonus) * probability(1-num(o.damageCut)/100)
    * percent(num(o.hpPower) * (stats.hp > 0 ? probability(num(o.currentHp,stats.hp)/stats.hp) : 0));
+  // 表示用内訳（名称付き）。bullet側の内訳＋共通補正
+  const otherParts = Array.isArray(b.formulaOtherParts) ? b.formulaOtherParts.slice() : [];
+  const pushO = (name, mult)=>{
+   const m = Number(mult);
+   if(!name || !Number.isFinite(m) || Math.abs(m - 1) < 1e-9) return;
+   // 既に同名があればスキップ
+   if(otherParts.some(p=>p.name === name)) return;
+   otherParts.push({ name: String(name), value: m });
+  };
+  // element / skillMultiplier / bonus は bullet 側で名称付きにしている場合あり。無いときだけ補完
+  if(!otherParts.length){
+   pushO("属性相性", num(b.element,1));
+   pushO("ダメージ・蓄力", num(b.skillMultiplier,1));
+   pushO("属性・弾強化", percent(b.bonus));
+  }
+  pushO("絵札", percent(b.story));
+  pushO("弾軽減", probability(1-num(b.reduction)/100));
+  pushO("乱数", num(o.random,1));
+  // ダメージ補正は、既に蓄力・ダメージアップ名がある場合は重複表示しない
+  if(!otherParts.some(p=>/蓄力|ダメージアップ/.test(String(p.name||"")))){
+   pushO("ダメージ補正", percent(o.damageBonus));
+  }else if(o.damageBonus && Math.abs(percent(o.damageBonus)-1)>1e-9){
+   // 名前付きで出した分以外の補正があれば「その他ダメージ補正」
+   // （表示は名称優先。倍率の合計整合は otherMult 側）
+  }
+  pushO("ダメージカット", probability(1-num(o.damageCut)/100));
+  {
+   const hpM = percent(num(o.hpPower) * (stats.hp > 0 ? probability(num(o.currentHp,stats.hp)/stats.hp) : 0));
+   pushO("体力参照", hpM);
+  }
   return {
    state:"ok", value, hit, critical,
    formula: {
@@ -21917,6 +21980,7 @@ function calculateAttackDamage(stats, rows, settings = DAMAGE_BASIC){
     element: num(b.element,1),
     skillMultiplier: num(b.skillMultiplier,1),
     otherMult,
+    otherParts,
     skillScenario: !!o.skillScenario
    }
   };
@@ -21936,7 +22000,8 @@ function getResultAttacks(view, attackFilterOn){
 }
 // 表示・並べ替え・プレビューで同じ固定条件を使う。
 function getBaselineDamageIndex(attack, view, affinity = "good", withKiller = false){
- if(attack.range === "補助") return null;
+ try{
+ if(!attack || attack.range === "補助") return null;
  const rows = damageRows(attack);
  if(!rows.length) return null;
  // 転生後ステ不明でも、表示用に転生前ステが入っていれば計算する（一律データ不足にしない）
@@ -21972,10 +22037,12 @@ function getBaselineDamageIndex(attack, view, affinity = "good", withKiller = fa
    * level * .4 * spellCorrection * affinityMultiplier;
  }
  return Number.isFinite(total) && total >= 0 ? total : null;
+ }catch(e){ console.warn("getBaselineDamageIndex", e); return null; }
 }
 
 /** 火力指数：弾ごとの内訳と計算式（キャラステ込み） */
 function buildDamageIndexFormulaDetails(attack, view, affinity = "good", withKiller = false){
+ try{
  if(!attack || attack.range === "補助") return null;
  const rows = damageRows(attack);
  if(!rows.length) return null;
@@ -22027,7 +22094,6 @@ function buildDamageIndexFormulaDetails(attack, view, affinity = "good", withKil
    level, spellCorrection,
    part,
    lines: [
-    // 数値と演算子のみ（凡例は外側）
     `${fmt(b.count,0)} × ${fmt(b.power)} × ${fmt(boostedAttack)} ÷ ${DAMAGE_INDEX_ENEMY_DEFENSE} × 4 × ${fmt(expectedCri,3)} × ${level} × 0.4 × ${fmt(spellCorrection,3)} × ${fmt(affinityMultiplier,3)} = ${fmt(part,1)}`
    ]
   });
@@ -22041,74 +22107,100 @@ function buildDamageIndexFormulaDetails(attack, view, affinity = "good", withKil
   general: "弾ごと: 威力×弾数 × (ステ×4 + 斬裂/硬質上乗せ) ÷ 敵防御 ×4(FB) × CRI期待 × Lv × 0.4 × 攻撃Lv補正 × 属性相性",
   bullets
  };
+ }catch(e){ console.warn("buildDamageIndexFormulaDetails", e); return null; }
 }
 function formatDamageIndexFormulaHtml(attack, view, affinity, withKiller){
- const d = buildDamageIndexFormulaDetails(attack, view, affinity, withKiller);
- if(!d) return `<div class="mini muted">計算式を表示できるデータがありません。</div>`;
- const escFn = (typeof esc === "function") ? esc : (s=>String(s??""));
- const legend = "並び: 弾数 × 威力 × 調整後攻撃 ÷ 敵防御 × FB4 × CRI期待 × Lv × 0.4 × 攻撃Lv補正 × 属性相性";
- const bulletsHtml = d.bullets.map((b)=>`
-  <div style="margin:6px 0;padding:6px 8px;border:1px solid rgba(160,130,70,.2);border-radius:8px;background:rgba(255,255,255,.5);">
-   <div style="font-weight:700;font-size:12px;">${escFn(b.name)}</div>
-   <div class="mini" style="line-height:1.5;color:#222;font-family:ui-monospace,monospace;word-break:break-all;">${b.lines.map(x=>escFn(x)).join("<br>")}</div>
-  </div>`).join("");
- return `<div class="damage-formula-box" style="margin-top:6px;font-size:12px;line-height:1.5;">
+ try{
+  const d = buildDamageIndexFormulaDetails(attack, view, affinity, withKiller);
+  if(!d || !Array.isArray(d.bullets) || !d.bullets.length){
+   return `<div class="mini muted">計算式を表示できるデータがありません。</div>`;
+  }
+  const escFn = (typeof esc === "function") ? esc : function(s){ return String(s == null ? "" : s); };
+  const legend = "並び: 弾数 × 威力 × 調整後攻撃 ÷ 敵防御 × FB4 × CRI期待 × Lv × 0.4 × 攻撃Lv補正 × 属性相性";
+  const bulletsHtml = d.bullets.map(function(b){
+   const name = escFn(b && b.name ? b.name : "弾");
+   const body = (b && Array.isArray(b.lines) ? b.lines : []).map(function(x){ return escFn(x); }).join("<br>");
+   return `<div style="margin:6px 0;padding:6px 8px;border:1px solid rgba(160,130,70,.2);border-radius:8px;background:rgba(255,255,255,.5);">
+   <div style="font-weight:700;font-size:12px;">${name}</div>
+   <div class="mini" style="line-height:1.5;color:#222;font-family:ui-monospace,monospace;word-break:break-all;">${body}</div>
+  </div>`;
+  }).join("");
+  const totalStr = (typeof damageDisplay === "function") ? damageDisplay(d.total) : String(d.total);
+  return `<div class="damage-formula-box" style="margin-top:6px;font-size:12px;line-height:1.5;">
   <div class="mini" style="color:#666;margin-bottom:4px;">${escFn(legend)}</div>
   <div class="mini" style="color:#888;margin-bottom:6px;">Lv${d.level}</div>
   ${bulletsHtml}
-  <div style="font-weight:800;margin-top:4px;">合計 = ${escFn(String((typeof damageDisplay==="function"?damageDisplay(d.total):d.total)))}</div>
+  <div style="font-weight:800;margin-top:4px;">合計 = ${escFn(totalStr)}</div>
  </div>`;
+ }catch(e){
+  console.warn("formatDamageIndexFormulaHtml", e);
+  return `<div class="mini muted">計算式の表示に失敗しました。</div>`;
+ }
 }
 
 function formatDamageCalcFormulaHtml(stats, rows, settings, breakdown){
- const o = Object.assign({}, (typeof DAMAGE_BASIC !== "undefined" ? DAMAGE_BASIC : {}), settings || {});
- const mul = (n, d=3)=>{
-  if(n == null || !Number.isFinite(Number(n))) return "—";
-  const x = Number(n);
-  return x.toLocaleString("ja-JP", { maximumFractionDigits: d, minimumFractionDigits: 0 });
- };
- const legend = "並び: 弾数 × 威力 × 威力補正 × Lv × 攻撃Lv補正 × (攻÷敵防) × 命中 × CRI補正 × FB × 攻撃耐性 × 属性弾種その他"
-  + (o.skillScenario ? " × 0.4" : "");
- let lines = [`<div class="mini" style="color:#666;margin-bottom:6px;">${legend}</div>`];
- const br = Array.isArray(breakdown) ? breakdown : [];
- (rows || []).forEach((b, idx)=>{
-  const row = br[idx] || {};
-  const name = (b && (b.name || b.bulletName)) || ("弾"+(idx+1));
-  if(row.state === "missing"){
-   lines.push(`<div class="mini" style="margin:4px 0;color:#a00;">・${name}: 未計算</div>`);
-   return;
-  }
-  if(row.state === "ok" && row.value != null){
-   const f = row.formula || {};
-   let detail;
-   if(f.power != null){
-    const parts = [
-     mul(f.count, 0),
-     mul(f.power, 2),
-     mul(f.powerUp != null ? f.powerUp : 1, 3),
-     mul(f.level, 0),
-     mul(f.attackLevelMult != null ? f.attackLevelMult : 1, 3),
-     mul(f.atkEnemy, 4),
-     mul(f.hit != null ? f.hit : row.hit, 3),
-     mul(f.criFactor != null ? f.criFactor : 1, 3),
-     mul(f.fullBreakMult != null ? f.fullBreakMult : 1, 0),
-     mul(f.attackResist != null ? f.attackResist : 1, 3),
-     mul(f.otherMult != null ? f.otherMult : 1, 3)
-    ];
-    if(f.skillScenario || o.skillScenario) parts.push("0.4");
-    detail = parts.join(" × ") + " = " + mul(row.value, 1);
-   }else{
-    detail = mul(row.value, 1);
+ try{
+  const o = Object.assign({}, (typeof DAMAGE_BASIC !== "undefined" ? DAMAGE_BASIC : {}), settings || {});
+  const mul = function(n, d){
+   if(d == null) d = 3;
+   if(n == null || !Number.isFinite(Number(n))) return "—";
+   return Number(n).toLocaleString("ja-JP", { maximumFractionDigits: d, minimumFractionDigits: 0 });
+  };
+  const legend = "並び: 弾数 × 威力 × 威力補正 × Lv × 攻撃Lv補正 × (攻÷敵防) × 命中 × CRI補正 × FB × 攻撃耐性 × 属性強化・蓄力などの名称付き補正"
+   + (o.skillScenario ? " × 0.4" : "");
+  let lines = [`<div class="mini" style="color:#666;margin-bottom:6px;">${legend}</div>`];
+  const br = Array.isArray(breakdown) ? breakdown : [];
+  (rows || []).forEach(function(b, idx){
+   const row = br[idx] || {};
+   const name = (b && (b.name || b.bulletName)) || ("弾"+(idx+1));
+   if(row.state === "missing"){
+    lines.push(`<div class="mini" style="margin:4px 0;color:#a00;">・${name}: 未計算</div>`);
+    return;
    }
-   lines.push(`<div style="margin:4px 0;padding:4px 6px;border-left:3px solid rgba(156,43,43,.45);">
+   if(row.state === "ok" && row.value != null){
+    const f = row.formula || {};
+    let detail;
+    if(f.power != null){
+     const parts = [
+      mul(f.count, 0),
+      mul(f.power, 2),
+      mul(f.powerUp != null ? f.powerUp : 1, 3),
+      mul(f.level, 0),
+      mul(f.attackLevelMult != null ? f.attackLevelMult : 1, 3),
+      mul(f.atkEnemy, 4),
+      mul(f.hit != null ? f.hit : row.hit, 3),
+      mul(f.criFactor != null ? f.criFactor : 1, 3),
+      mul(f.fullBreakMult != null ? f.fullBreakMult : 1, 0),
+      mul(f.attackResist != null ? f.attackResist : 1, 3)
+     ];
+     // その他補正：火力要素の名称付き（陽攻の蓄力・属性強化など）
+     const op = Array.isArray(f.otherParts) ? f.otherParts : [];
+     if(op.length){
+      op.forEach(p=>{
+       if(!p || p.value == null) return;
+       parts.push(String(p.name || "補正") + mul(p.value, 3));
+      });
+     }else if(f.otherMult != null && Math.abs(Number(f.otherMult)-1) > 1e-9){
+      parts.push("その他補正" + mul(f.otherMult, 3));
+     }
+     if(f.skillScenario || o.skillScenario) parts.push("0.4");
+     detail = parts.join(" × ") + " = " + mul(row.value, 1);
+    }else{
+     detail = mul(row.value, 1);
+    }
+    lines.push(`<div style="margin:4px 0;padding:4px 6px;border-left:3px solid rgba(156,43,43,.45);">
     <div style="font-weight:700;">・${name}</div>
     <div class="mini" style="color:#222;line-height:1.5;font-family:ui-monospace,monospace;word-break:break-all;">${detail}</div>
    </div>`);
-  }else if(b){
-   lines.push(`<div class="mini">・${name}: ${mul(b.count,0)} × ${mul(b.power,2)}</div>`);
-  }
- });
- return `<div class="damage-formula-box" style="margin-top:8px;font-size:12px;line-height:1.5;">${lines.join("")}</div>`;
+   }else if(b){
+    lines.push(`<div class="mini">・${name}: ${mul(b.count,0)} × ${mul(b.power,2)}</div>`);
+   }
+  });
+  return `<div class="damage-formula-box" style="margin-top:8px;font-size:12px;line-height:1.5;">${lines.join("")}</div>`;
+ }catch(e){
+  console.warn("formatDamageCalcFormulaHtml", e);
+  return `<div class="mini muted">計算式の表示に失敗しました。</div>`;
+ }
 }
 
 function damageIndexHtml(characterId, attackKey, attack, view){
@@ -22116,7 +22208,8 @@ function damageIndexHtml(characterId, attackKey, attack, view){
  const _c = (typeof data !== "undefined" ? data : []).find(item=>String(item.id)===String(characterId))
   || (typeof dataAll !== "undefined" ? dataAll : []).find(item=>String(item.id)===String(characterId));
  if(typeof canUseDamageFeatures === "function" ? !canUseDamageFeatures(_c) : !isAdmin()) return "";
- const index = getBaselineDamageIndex(attack,view);
+ let index = null;
+ try{ index = getBaselineDamageIndex(attack,view); }catch(e){ console.warn(e); index = null; }
  const value = index === null ? "データ不足" : damageDisplay(index);
  return `<button type="button" class="btn-sm damage-index-btn" data-damage-char="${esc(String(characterId))}" data-damage-attack="${esc(attackKey)}" data-damage-side="${esc(view.side || "")}"
   title="${DAMAGE_INDEX_CONDITIONS}。クリックで火力計算（計算式つき）">火力指数 ${value}</button>`;
@@ -23161,20 +23254,24 @@ function openDamageCalculator(charId, attackKey, side){
  const indexKiller = body.querySelector("[data-index-killer]");
  const indexOutput = body.querySelector(".damage-index-total");
  const refreshIndex = ()=>{
-  const withKiller = !!(indexKiller && indexKiller.checked);
-  const aff = indexAffinity ? indexAffinity.value : "good";
-  const index = getBaselineDamageIndex(attack, indexView, aff, withKiller);
-  indexOutput.textContent = "火力指数：" + (index === null ? "データ不足" : damageDisplay(index));
-  const formulaBox = body.querySelector("[data-index-formula]");
-  if(formulaBox){
-   try{
-    formulaBox.innerHTML = (index === null || typeof formatDamageIndexFormulaHtml !== "function")
-     ? '<span class="muted">計算式を表示できるデータがありません。</span>'
-     : formatDamageIndexFormulaHtml(attack, indexView, aff, withKiller);
-   }catch(e){
-    formulaBox.textContent = "計算式の表示に失敗しました。";
+  try{
+   const withKiller = !!(indexKiller && indexKiller.checked);
+   const aff = indexAffinity ? indexAffinity.value : "good";
+   let index = null;
+   try{ index = getBaselineDamageIndex(attack, indexView, aff, withKiller); }catch(e){ console.warn(e); }
+   if(indexOutput) indexOutput.textContent = "火力指数：" + (index === null ? "データ不足" : damageDisplay(index));
+   const formulaBox = body.querySelector("[data-index-formula]");
+   if(formulaBox){
+    try{
+     formulaBox.innerHTML = (index === null || typeof formatDamageIndexFormulaHtml !== "function")
+      ? '<span class="muted">計算式を表示できるデータがありません。</span>'
+      : formatDamageIndexFormulaHtml(attack, indexView, aff, withKiller);
+    }catch(e){
+     console.warn(e);
+     formulaBox.textContent = "計算式の表示に失敗しました。";
+    }
    }
-  }
+  }catch(e){ console.warn("refreshIndex", e); }
  };
  if(indexAffinity){
   indexAffinity.value = "good";
