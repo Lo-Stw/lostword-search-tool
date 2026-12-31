@@ -15435,6 +15435,11 @@ function wikiParseSpecialToken(tok){
  if(m){
   return { kind:"special", name:"特攻弾", tokRef: m[1] ? ("特攻"+m[1]) : "特攻" };
  }
+ // 追加効果欄の単独番号（1バレットに特攻が複数: 1 と 2 が並ぶ）
+  m = raw.match(/^([1-9])$/);
+  if(m){
+   return { kind:"special", name:"特攻弾", tokRef: "特攻"+m[1] };
+  }
  // 必中.jpg etc
  for(const [k,v] of Object.entries(WIKI_SPECIAL_MAP)){
   if(raw === k || raw.startsWith(k+".") || raw.startsWith(k+"jpg") || raw === k+"弾"){
@@ -15445,6 +15450,20 @@ function wikiParseSpecialToken(tok){
   }
  }
  return null;
+}
+
+
+/** 特攻対象テキストをマージ（1バレットに特攻が複数ある場合） */
+function wikiAppendSpecialTarget(b, detail){
+ if(!b) return;
+ let d = String(detail||"").replace(/、/g, "・").replace(/[&＆]/g, "・").trim();
+ if(!d) return;
+ const cur = String(b.specialTarget || "").trim();
+ if(!cur){ b.specialTarget = d; return; }
+ const set = new Set();
+ cur.split(/[・･]/).map(x=>x.trim()).filter(Boolean).forEach(x=>set.add(x));
+ d.split(/[・･]/).map(x=>x.trim()).filter(Boolean).forEach(x=>set.add(x));
+ b.specialTarget = [...set].join("・");
 }
 
 function wikiApplySpecialToBullet(b, sp, tokMap){
@@ -15494,7 +15513,7 @@ function wikiApplySpecialToBullet(b, sp, tokMap){
      if(vals.length === 1) detail = vals[0];
     }
    }
-   if(detail) b.specialTarget = String(detail).replace(/、/g, "・").replace(/[&＆]/g, "・").replace(/・+/g, "・");
+   if(detail){ if(typeof wikiAppendSpecialTarget === "function") wikiAppendSpecialTarget(b, detail); else b.specialTarget = String(detail).replace(/、/g, "・").replace(/[&＆]/g, "・").replace(/・+/g, "・"); }
   }
   if(sp.ratio){
    let rt = sp.ratioType || (typeof window !== "undefined" && window.__wikiRatioType) || "斬裂弾";
@@ -15523,7 +15542,7 @@ function wikiApplySpecialToBullet(b, sp, tokMap){
     const vals = Object.keys(tokMap).filter(k => k.indexOf("特攻")===0).map(k => tokMap[k]).filter(Boolean);
     if(vals.length === 1) detail = vals[0];
    }
-   if(detail) b.specialTarget = String(detail).replace(/、/g, "・").replace(/[&＆]/g, "・").replace(/・+/g, "・");
+   if(detail){ if(typeof wikiAppendSpecialTarget === "function") wikiAppendSpecialTarget(b, detail); else b.specialTarget = String(detail).replace(/、/g, "・").replace(/[&＆]/g, "・").replace(/・+/g, "・"); }
   }
  }
 }
