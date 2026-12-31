@@ -15454,6 +15454,19 @@ function wikiParseSpecialToken(tok){
 
 
 /** 特攻対象テキストをマージ（1バレットに特攻が複数ある場合） */
+
+/** 行が「特攻1」「特攻.jpg2」だけの続き行か */
+function wikiIsPureTokkouContinuationLine(line){
+ const s = wikiStripImg(String(line||"").trim());
+ if(!s) return false;
+ // 脚注（に効く）は除外
+ if(/に効く|確定CRI/.test(s)) return false;
+ // 特攻N のみ、または 特攻N が空白区切りで複数
+ const parts = s.split(/\s+/).filter(Boolean);
+ if(!parts.length) return false;
+ return parts.every(p => /^特攻\d+$/i.test(p) || /^特攻$/i.test(p) || !!wikiParseSpecialToken(p));
+}
+
 function wikiAppendSpecialTarget(b, detail){
  if(!b) return;
  let d = String(detail||"").replace(/、/g, "・").replace(/[&＆]/g, "・").trim();
@@ -15513,6 +15526,8 @@ function wikiApplySpecialToBullet(b, sp, tokMap){
      if(vals.length === 1) detail = vals[0];
     }
    }
+   if(!Array.isArray(b.tokkouRefs)) b.tokkouRefs = [];
+   if(sp.tokRef && !b.tokkouRefs.includes(sp.tokRef)) b.tokkouRefs.push(sp.tokRef);
    if(detail){ if(typeof wikiAppendSpecialTarget === "function") wikiAppendSpecialTarget(b, detail); else b.specialTarget = String(detail).replace(/、/g, "・").replace(/[&＆]/g, "・").replace(/・+/g, "・"); }
   }
   if(sp.ratio){
@@ -15533,16 +15548,24 @@ function wikiApplySpecialToBullet(b, sp, tokMap){
   if(sp.name === "衝撃弾" && sp.ratio) b.impactRate = sp.ratio;
   if(sp.name === "吸収弾" && sp.ratio) b.absorbRatio = sp.ratio;
   if(sp.name === "反動弾" && sp.ratio) b.recoilRatio = sp.ratio;
-  if(sp.name === "特攻弾" && tokMap){
+  if(sp.name === "特攻弾"){
+   b.specials["特攻弾"] = true;
+   if(!Array.isArray(b.tokkouRefs)) b.tokkouRefs = [];
+   if(sp.tokRef && !b.tokkouRefs.includes(sp.tokRef)) b.tokkouRefs.push(sp.tokRef);
    let detail = "";
-   if(sp.tokRef && tokMap[sp.tokRef]) detail = tokMap[sp.tokRef];
-   else if(tokMap["特攻"]) detail = tokMap["特攻"];
-   else if(tokMap["特攻1"]) detail = tokMap["特攻1"];
-   else {
-    const vals = Object.keys(tokMap).filter(k => k.indexOf("特攻")===0).map(k => tokMap[k]).filter(Boolean);
-    if(vals.length === 1) detail = vals[0];
+   if(tokMap){
+    if(sp.tokRef && tokMap[sp.tokRef]) detail = tokMap[sp.tokRef];
+    else if(tokMap["特攻"]) detail = tokMap["特攻"];
+    else if(tokMap["特攻1"]) detail = tokMap["特攻1"];
+    else {
+     const vals = Object.keys(tokMap).filter(k => k.indexOf("特攻")===0).map(k => tokMap[k]).filter(Boolean);
+     if(vals.length === 1) detail = vals[0];
+    }
    }
-   if(detail){ if(typeof wikiAppendSpecialTarget === "function") wikiAppendSpecialTarget(b, detail); else b.specialTarget = String(detail).replace(/、/g, "・").replace(/[&＆]/g, "・").replace(/・+/g, "・"); }
+   if(detail){
+    if(typeof wikiAppendSpecialTarget === "function") wikiAppendSpecialTarget(b, detail);
+    else b.specialTarget = String(detail).replace(/、/g, "・").replace(/[&＆]/g, "・").replace(/・+/g, "・");
+   }
   }
  }
 }
@@ -15634,40 +15657,41 @@ function wikiParseTokkouDetails(text){
   detail = detail.replace(/、/g, "・");
   return detail;
  };
+ const put = (id, detail)=>{
+  const d = cleanDetail(detail);
+  if(!d) return;
+  const key = id ? ("特攻"+String(id)) : "特攻";
+  if(!map[key]) map[key] = d;
+ };
  String(text).split(/\r?\n/).forEach(line=>{
   const raw = String(line||"").trim();
   if(!raw) return;
-  // 特攻.jpg1 / 特攻1 詳細
+  // 特攻.jpg1	人間に効く。(確定CRI)
   let m = raw.match(/特攻(?:\.jpg)?(\d+)\s+(.+)/i);
-  if(m){
-   map["特攻"+m[1]] = cleanDetail(m[2]);
-   return;
-  }
-  // 特攻.jpg / 特攻 詳細（番号なし＝1種類）
+  if(m){ put(m[1], m[2]); return; }
+  // 特攻.jpg / 特攻 詳細（番号なし）
   m = raw.match(/^特攻(?:\.jpg)?\s+(.+)/i);
-  if(m){
-   const d = cleanDetail(m[1]);
-   map["特攻"] = d;
-   if(!map["特攻1"]) map["特攻1"] = d;
-   return;
-  }
-  // 表形式: | 1 | 神様・神霊に効く。|
+  if(m){ put("", m[1]); if(!map["特攻1"]) put("1", m[1]); return; }
+  // 表形式
   {
    const flat = (typeof wikiFlattenTableLine === "function") ? wikiFlattenTableLine(raw) : raw;
    let m2 = flat.match(/^(\d+)\s+(.+に効く.*)$/);
    if(!m2) m2 = raw.match(/^\|?\s*(\d+)\s*\|\s*(.+に効く.*?)\s*\|?\s*$/);
    if(!m2) m2 = raw.match(/^\|?\s*(\d+)\s*\|?\s+(.+に効く.*)$/);
-   if(m2){
-    map["特攻"+m2[1]] = cleanDetail(m2[2].replace(/\|.*$/,"").trim());
-    return;
-   }
+   if(m2){ put(m2[1], m2[2].replace(/\|.*$/,"").trim()); return; }
   }
  });
- // 番号付きが1件だけのとき、番号なしキーにもコピー
- const numbered = Object.keys(map).filter(k => /^特攻\d+$/.test(k));
- if(numbered.length === 1){
-  map["特攻"] = map[numbered[0]];
+ // 密集1行: 1人間に効く。…2水の中に…
+ {
+  const blob = String(text||"");
+  const re = /特攻(?:\.jpg)?(\d+)\s*([^特攻\n]*?に効く。?(?:\s*\(確定CRI\))?)/gi;
+  let m;
+  while((m = re.exec(blob))){ put(m[1], m[2]); }
+  const re2 = /(?:^|[^\d])(\d+)\s*([^0-9\n]*?に効く。?(?:\s*\(確定CRI\))?)/g;
+  while((m = re2.exec(blob))){ put(m[1], m[2]); }
  }
+ const numbered = Object.keys(map).filter(k => /^特攻\d+$/.test(k));
+ if(numbered.length === 1) map["特攻"] = map[numbered[0]];
  return map;
 }
 
@@ -16294,6 +16318,8 @@ function importWikiPaste(text, options){
    b.buffs = [];
    b.debuffs = [];
    b.abnormalEntries = [];
+   b.specialTarget = "";
+   b.tokkouRefs = [];
    (row.specials||[]).forEach(sp=> wikiApplySpecialToBullet(b, sp, tokMap));
    SPECIALS.forEach(x=>{ if(b.specials[x]) usedSpecials.add(x); });
    (b.buffs||[]).forEach(bf=>{ if(bf && bf.stat) usedBuffStats.add(bf.stat); });
@@ -16359,7 +16385,7 @@ function importWikiPaste(text, options){
    pendingSpellName = false;
   }
   if(wikiIsHeaderLine(line)){ inPrePostEffect = false; continue; }
-  if(/^特攻(?:\.jpg)?\d+/.test(line)) continue; // detail lines handled via tokMap
+  if(/^特攻(?:\.jpg)?\d+/.test(line) && /に効く|確定CRI/.test(line)) continue; // 脚注のみスキップ。純トークン行は前弾に追加 // detail lines handled via tokMap
   if(/^(必中|硬質|弾性|斬裂|貫通)\.jpg\s/.test(line) && /命中|防御|クリティカル/.test(line)) continue;
 
   // 攻撃前効果・攻撃後効果ブロックは無視
@@ -16450,6 +16476,15 @@ function importWikiPaste(text, options){
   let toks = wikiFlattenTableLine(line).split(/\t+|\s{2,}|／/).join("\t").split(/\t|\s+/).map(wikiNormToken).filter(Boolean);
   // if line is only specials continuation (no attr/name), append to last bullet
   if(bulletBucket.length && !wikiLooksLikeBulletStart(toks)){
+   // 特攻.jpg2 のような続き行を確実に前の弾へ
+   if(typeof wikiIsPureTokkouContinuationLine === "function" && wikiIsPureTokkouContinuationLine(line)){
+    toks.forEach(t=>{
+     const sp = wikiParseSpecialToken(t);
+     if(sp) bulletBucket[bulletBucket.length-1].specials.push(sp);
+    });
+    continue;
+   }
+
    const junk = (t)=> !t || t==="-" || t==="－" || t==="?" || t==="？？" || t==="???" || t==="？？？" || /^[?？]+$/.test(t);
    const onlySpecials = toks.length && toks.every(t => junk(t) || wikiParseSpecialToken(t) || /^\d+%$/.test(t) || /^\d+\.\d+$/.test(t));
    const anySpecial = toks.some(t => !!wikiParseSpecialToken(t));
@@ -16487,7 +16522,8 @@ function importWikiPaste(text, options){
   curP = "P0";
   for(const line of lines){
    if(wikiIsHeaderLine(line) || wikiIsIgnoreLine(line)) continue;
-   if(/攻撃前効果|攻撃後効果|特攻(?:\.jpg)?\d+|レベル別性能/.test(line)) continue;
+   if(/攻撃前効果|攻撃後効果|レベル別性能/.test(line)) continue;
+   if(/^特攻(?:\.jpg)?\d+/.test(line) && /に効く|確定CRI/.test(line)) continue;
    let toks = wikiFlattenTableLine(line).split(/\t+|\s{2,}|／/).join("\t").split(/\t|\s+/).map(wikiNormToken).filter(Boolean);
    if(!wikiLooksLikeBulletStart(toks) && !/^[0-3]\b/.test(line) && !/^\|?\s*[0-3]\b/.test(line)) continue;
    const row = wikiParseBulletRow(toks, curP);
@@ -17266,10 +17302,19 @@ function collectWikiBulletRowsFromText(text){
    } else continue;
   }
   if(wikiIsHeaderLine(line) || wikiIsIgnoreLine(line)) continue;
-  if(/^特攻(?:\.jpg)?\d+/.test(line)) continue;
+  if(/^特攻(?:\.jpg)?\d+/.test(line) && /に効く|確定CRI/.test(line)) continue; // 脚注のみスキップ。純トークン行は前弾に追加
   if(/レベル別性能/.test(line)) continue;
   let toks = wikiFlattenTableLine(line).split(/\t+|\s{2,}|／/).join("\t").split(/\t|\s+/).map(wikiNormToken).filter(Boolean);
   if(bulletBucket.length && !wikiLooksLikeBulletStart(toks)){
+   // 特攻.jpg2 のような続き行を確実に前の弾へ
+   if(typeof wikiIsPureTokkouContinuationLine === "function" && wikiIsPureTokkouContinuationLine(line)){
+    toks.forEach(t=>{
+     const sp = wikiParseSpecialToken(t);
+     if(sp) bulletBucket[bulletBucket.length-1].specials.push(sp);
+    });
+    continue;
+   }
+
    const junk = (t)=> !t || t==="-" || t==="－" || t==="?" || t==="？？" || t==="???" || t==="？？？" || /^[?？]+$/.test(t);
    const onlySpecials = toks.length && toks.every(t => junk(t) || wikiParseSpecialToken(t) || /^\d+%$/.test(t) || /^\d+\.\d+$/.test(t));
    const anySpecial = toks.some(t => !!wikiParseSpecialToken(t));
@@ -17316,6 +17361,8 @@ function applyWikiBulletRowsToAttack(a, bulletBucket, tokMap){
   b.buffs = [];
   b.debuffs = [];
   b.abnormalEntries = [];
+  b.specialTarget = "";
+  b.tokkouRefs = [];
   (row.specials||[]).forEach(sp=> wikiApplySpecialToBullet(b, sp, tokMap));
   SPECIALS.forEach(x=>{ if(b.specials[x]) usedSpecials.add(x); });
   (b.buffs||[]).forEach(bf=>{ if(bf && bf.stat) usedBuffStats.add(bf.stat); });
@@ -18215,12 +18262,21 @@ function importWikiIntoAttack(attackKey, text){
    } else continue;
   }
   if(wikiIsHeaderLine(line) || wikiIsIgnoreLine(line)) continue;
-  if(/^特攻(?:\.jpg)?\d+/.test(line)) continue;
+  if(/^特攻(?:\.jpg)?\d+/.test(line) && /に効く|確定CRI/.test(line)) continue; // 脚注のみスキップ。純トークン行は前弾に追加
   if(/レベル別性能/.test(line)) continue;
 
   let toks = wikiFlattenTableLine(line).split(/\t+|\s{2,}|／/).join("\t").split(/\t|\s+/).map(wikiNormToken).filter(Boolean);
   // 特殊弾だけの継続行
   if(bulletBucket.length && !wikiLooksLikeBulletStart(toks)){
+   // 特攻.jpg2 のような続き行を確実に前の弾へ
+   if(typeof wikiIsPureTokkouContinuationLine === "function" && wikiIsPureTokkouContinuationLine(line)){
+    toks.forEach(t=>{
+     const sp = wikiParseSpecialToken(t);
+     if(sp) bulletBucket[bulletBucket.length-1].specials.push(sp);
+    });
+    continue;
+   }
+
    const junk = (t)=> !t || t==="-" || t==="－" || t==="?" || t==="？？" || t==="???" || t==="？？？" || /^[?？]+$/.test(t);
    const onlySpecials = toks.length && toks.every(t => junk(t) || wikiParseSpecialToken(t) || /^\d+%$/.test(t) || /^\d+\.\d+$/.test(t));
    const anySpecial = toks.some(t => !!wikiParseSpecialToken(t));
@@ -18265,6 +18321,8 @@ function importWikiIntoAttack(attackKey, text){
   b.buffs = [];
   b.debuffs = [];
   b.abnormalEntries = [];
+  b.specialTarget = "";
+  b.tokkouRefs = [];
   (row.specials||[]).forEach(sp=> wikiApplySpecialToBullet(b, sp, tokMap));
   SPECIALS.forEach(x=>{ if(b.specials[x]) usedSpecials.add(x); });
   (b.buffs||[]).forEach(bf=>{ if(bf && bf.stat) usedBuffStats.add(bf.stat); });
